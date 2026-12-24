@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   barcodeStatus,
+  generatedCode,
   gtinCheckDigit,
   normalizeBarcode,
   normalizeBarcodeQuery,
@@ -97,6 +98,19 @@ describe("barcodeStatus", () => {
 
   it("warns that a long Code 128 prints wide", () => {
     expect(barcodeStatus("code128", "X".repeat(30))).toMatchObject({ voice: "hint" });
+  });
+});
+
+describe("generatedCode", () => {
+  // The same cases as the backend's `generated_code` smoke tests.
+  it("pads Code 128 to the width asked for", () => {
+    expect(generatedCode("code128", "STU-", 6, 1)).toBe("STU-000001");
+  });
+
+  it("fills an EAN-13 to its length and adds the check digit", () => {
+    const code = generatedCode("ean13", "20", 0, 42);
+    expect(code).toBe("2000000000428");
+    expect(normalizeBarcode("ean13", code)).toEqual({ ok: true, code });
   });
 });
 

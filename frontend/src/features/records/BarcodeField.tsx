@@ -34,6 +34,7 @@ export function BarcodeField({
   disabled,
   onChange,
   compact = false,
+  creating = false,
 }: {
   id: string;
   column: Column;
@@ -41,10 +42,20 @@ export function BarcodeField({
   disabled: boolean;
   onChange: (v: unknown) => void;
   compact?: boolean;
+  /** The record is being created, so a generating column fills a blank on save.
+   *  Only said when it is true: an *edit* never generates (see `autogen.py`). */
+  creating?: boolean;
 }) {
   const format = barcodeFormat(column);
   const text = typeof value === "string" ? value : value == null ? "" : String(value);
-  const status = barcodeStatus(format, text);
+  const generating = creating && !!column.config.auto_generate;
+  const status =
+    generating && !text.trim()
+      ? ({
+          voice: "hint",
+          message: "Leave blank and the next code is generated when the record is saved.",
+        } as const)
+      : barcodeStatus(format, text);
 
   const [preview, setPreview] = useState(text);
   useEffect(() => {
@@ -62,7 +73,11 @@ export function BarcodeField({
         value={text}
         onChange={(e) => onChange(e.target.value)}
         placeholder={
-          format === "code128" ? "e.g. STU-0042" : `${barcodeLabel(format)} digits`
+          generating
+            ? "Generated when saved"
+            : format === "code128"
+              ? "e.g. STU-0042"
+              : `${barcodeLabel(format)} digits`
         }
         // A code is often entered by a handheld scanner, which types it and then
         // presses Enter. Spell-check and autocorrect have nothing to offer a code

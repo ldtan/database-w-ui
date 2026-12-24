@@ -374,6 +374,7 @@ export function RecordField({
   values,
   allowCreate = true,
   compact = false,
+  creating = false,
 }: {
   tableUuid: string;
   column: Column;
@@ -393,6 +394,9 @@ export function RecordField({
    *  beneath the control drop it here — `phone`, and the three temporal types,
    *  whose validity lines move to the input's tooltip. */
   compact?: boolean;
+  /** The record is being created rather than edited. Only a field whose behaviour
+   *  differs between the two reads it — a barcode column that generates codes. */
+  creating?: boolean;
 }) {
   const id = `field-${column.uuid}`;
   switch (column.type) {
@@ -528,6 +532,7 @@ export function RecordField({
           disabled={disabled}
           onChange={onChange}
           compact={compact}
+          creating={creating}
         />
       );
     case "color":
@@ -667,12 +672,15 @@ export function RecordFields({
   columns,
   values,
   onChange,
+  creating = false,
 }: {
   tableUuid: string;
   fields: ResolvedField[];
   columns: Column[];
   values: Record<string, unknown>;
   onChange: (values: Record<string, unknown>) => void;
+  /** Every field here is for a record about to be created. */
+  creating?: boolean;
 }) {
   return (
     <>
@@ -698,6 +706,7 @@ export function RecordFields({
             }
             columns={columns}
             values={values}
+            creating={creating}
           />
         </div>
       ))}

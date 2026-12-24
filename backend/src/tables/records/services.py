@@ -24,6 +24,7 @@ from ..columns.enums import (
     SCAN_MATCH_TYPES,
     ColumnType,
 )
+from ..columns import autogen
 from ..columns.chain import ChainStep, apply_formulas, build_chain
 from ..columns.models import Column, in_shape
 from ..columns.richtext import is_rich, sanitize
@@ -1547,7 +1548,12 @@ class TableRecordService:
                 )
             elif result.get(key) is None:
                 default = config.get("default")
-                if default is not None:
+                if existing is None and autogen.generates(column):
+                    # A barcode column that numbers its own records: the next code,
+                    # on create only (see `columns/autogen.py` for why never on an
+                    # edit). Before `required` below, which it therefore satisfies.
+                    result[key] = await autogen.next_code(db, column)
+                elif default is not None:
                     result[key] = coerce_shape(
                         column, resolve_dynamic_default(column.type, default, user=user)
                     )

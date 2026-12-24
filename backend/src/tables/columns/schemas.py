@@ -72,6 +72,16 @@ class ColumnConfig(BaseModel):
     # EAN-13 and UPC-A take digits with a check digit — so changing it on a column
     # that holds values is refused unless every one already fits. Unset means Code 128.
     barcode_format: Optional[str] = None  # code128 | ean13 | upca
+    # Generated codes: with `auto_generate` on, a record created with this cell empty
+    # gets the next code in the column's sequence — `generate_prefix` and a number
+    # zero-padded to `generate_digits` (Code 128; EAN-13/UPC-A get whatever length the
+    # prefix leaves, plus the check digit). Create only, never on an edit, and only for
+    # an empty cell, so a typed or scanned code always wins. Requires `unique`: a
+    # generator whose codes could collide would be handing out the same badge twice.
+    # The sequence itself lives in `column_counters`, never in this config.
+    auto_generate: Optional[bool] = None
+    generate_prefix: Optional[str] = None
+    generate_digits: Optional[int] = None
     # location — a cell is an OBJECT: {address, lat, lng}, the only non-scalar cell
     # shape in the system. `require_coordinates` refuses an address with no pin;
     # `default_center`/`default_zoom` say where the picker opens; `map_link` picks
@@ -272,6 +282,12 @@ class ConversionReport(BaseModel):
     errors: list[ConversionFailure]
     # True when more cells failed than the report names individually.
     errors_truncated: bool
+
+
+class FillCodesReport(BaseModel):
+    """How many records `POST …/fill-codes` gave a generated barcode."""
+
+    filled: int
 
 
 class RecomputeReport(BaseModel):

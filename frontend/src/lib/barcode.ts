@@ -218,6 +218,23 @@ export async function barcodePng(svg: string, scale = 4): Promise<Blob> {
   );
 }
 
+/** Mirrors `DEFAULT_GENERATE_DIGITS`. */
+export const DEFAULT_GENERATE_DIGITS = 6;
+
+/** The code a generating column hands out as sequence number `n` — mirrors
+ *  `generated_code`, for the column dialog's "codes will look like" line. */
+export function generatedCode(
+  format: BarcodeFormat,
+  prefix: string,
+  digits: number,
+  n: number,
+): string {
+  const width =
+    format === "code128" ? digits : GTIN_LENGTHS[format] - 1 - prefix.length;
+  const body = `${prefix}${String(n).padStart(Math.max(width, 1), "0")}`;
+  return format === "code128" ? body : body + gtinCheckDigit(body);
+}
+
 /** JsBarcode's name for each format. */
 const JS_FORMATS: Record<BarcodeFormat, string> = {
   code128: "CODE128",

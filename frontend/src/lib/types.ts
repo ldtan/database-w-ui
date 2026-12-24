@@ -186,6 +186,13 @@ export interface ColumnConfig {
   /** Barcode columns only. The symbology, which decides what a valid value *is*
    *  — not a UI hint. Unset means Code 128. See `lib/barcode.ts`. */
   barcode_format?: "code128" | "ean13" | "upca";
+  /** Barcode columns only. Records created with the cell empty get the next code in
+   *  the sequence — `generate_prefix` + a number zero-padded to `generate_digits`
+   *  (Code 128; EAN/UPC get whatever the prefix leaves, plus the check digit). Create
+   *  only, never on an edit. Requires `unique`. See `columns/autogen.py`. */
+  auto_generate?: boolean | null;
+  generate_prefix?: string | null;
+  generate_digits?: number | null;
   /** Location columns only. A cell is an OBJECT — `{address, lat, lng}` — which
    *  is why `lib/location.ts` exists: `String(value)` on one is `[object Object]`,
    *  so every surface that shows a location goes through that module. */

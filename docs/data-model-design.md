@@ -238,7 +238,7 @@ Common `config` keys (all optional unless noted):
 | `link`        | URL `string`                               | `allowed_schemes?` (default `["http", "https"]`), `label?`, `max_length?` |
 | `email`       | address `string`, trimmed and lowercased   | `max_length?` |
 | `phone`       | E.164 `string` (`+639171234567`)           | `default_region?` (ISO-3166 alpha-2), `allowed_regions?`, `display_format?` (`e164`/`national`/`international`) |
-| `barcode`     | code `string` in its format's canonical form | `barcode_format?` (`code128` default / `ean13` / `upca`); no `default`, no `multiple` |
+| `barcode`     | code `string` in its format's canonical form | `barcode_format?` (`code128` default / `ean13` / `upca`); `auto_generate?` + `generate_prefix?` + `generate_digits?` (requires `unique`); no `default`, no `multiple` |
 | `location`    | **object** `{address, lat, lng}`           | `require_coordinates?`, `default_center?` (`{lat, lng}`), `default_zoom?`, `map_link?` (`osm`/`google`/`apple`) |
 | `color`       | `#rrggbb` `string`, lowercased             | `swatches?` (a palette the picker offers) |
 | `rating`      | whole `number`, `1..max`                   | `max?` (scale, default 5, ≤ 10), `rating_icon?` (`star`/`heart`/`number`) |
@@ -391,6 +391,18 @@ Notes:
   force it, because a scan log repeats codes by design. Drawn client-side by `jsbarcode`
   (lazy-loaded, `lib/barcode.ts`); the frontend mirrors the normaliser for the form's
   preview, and `barcode.test.ts` pins it to the backend's reference codes.
+  **Generated codes** (`auto_generate`): a record *created* with the cell empty gets the
+  next code — prefix + zero-padded number (+ check digit for EAN/UPC). Never on an edit
+  (unlike `default`, which the record service re-applies on update): a code is an identity.
+  The number lives in `column_counters`, one row per column, advanced by a single
+  `UPDATE … RETURNING` under its row lock — so it only goes up, never reissues a binned or
+  purged record's code, and gives a failed create's number back on rollback. Seeded on first
+  use from the highest code already in the pattern (which is how a cloned table carries on);
+  a pattern change drops the counter, switching generation back on reseeds past codes typed
+  meanwhile, and a number already in use is stepped over. `POST …/fill-codes` gives the
+  records that predate generation their codes, oldest first, refreshing calculated cells in
+  the same write. Lock order is counter → records → the table's unique lock, the create
+  path's order, so the fill cannot deadlock against an edit. See `columns/autogen.py`.
 - `phone` — **the normalisation is the type.** A cell stores E.164 whatever was typed,
   so `0917 123 4567`, `+63 917 123 4567` and `09171234567` are one value: `unique`
   catches the duplicate it exists to catch, a filter for one spelling finds the others,
