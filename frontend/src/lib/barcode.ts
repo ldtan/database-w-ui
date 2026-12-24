@@ -191,6 +191,33 @@ export function normalizeBarcodeQuery(
   return format === "code128" ? text.trim() : text.replace(SEPARATORS_RE, "");
 }
 
+/** A drawn barcode as a PNG, for somebody who needs a picture rather than a vector.
+ *
+ *  Rendered at a multiple of the SVG's own size with smoothing off, so every bar
+ *  stays a crisp whole number of pixels: a blurred bar edge is exactly what makes a
+ *  barcode stop scanning once it is printed small. */
+export async function barcodePng(svg: string, scale = 4): Promise<Blob> {
+  const img = new Image();
+  await new Promise<void>((resolve, reject) => {
+    img.onload = () => resolve();
+    img.onerror = () => reject(new Error("Could not render the barcode."));
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  });
+  const canvas = document.createElement("canvas");
+  canvas.width = img.naturalWidth * scale;
+  canvas.height = img.naturalHeight * scale;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Could not render the barcode.");
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve, reject) =>
+    canvas.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(new Error("Could not render the barcode."))),
+      "image/png",
+    ),
+  );
+}
+
 /** JsBarcode's name for each format. */
 const JS_FORMATS: Record<BarcodeFormat, string> = {
   code128: "CODE128",

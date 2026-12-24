@@ -115,6 +115,12 @@ const QrSubmitSession = lazy(() =>
 const QrCodeDialog = lazy(() =>
   import("../records/QrCodeDialog").then((m) => ({ default: m.QrCodeDialog })),
 );
+// And barcode labels, whose encoder (JsBarcode) is likewise loaded on first draw.
+const BarcodeLabelsDialog = lazy(() =>
+  import("../records/BarcodeLabelsDialog").then((m) => ({
+    default: m.BarcodeLabelsDialog,
+  })),
+);
 
 /**
  * A table's records, and everything you do to them.
@@ -201,6 +207,8 @@ export function TableDetailPage() {
   // the bar. One piece of state for both, because the dialog is one dialog — a sheet of
   // forty and a sheet of one differ only in layout. Empty means closed.
   const [qrItems, setQrItems] = useState<TableRecord[]>([]);
+  // The same, for barcode labels. Empty means closed.
+  const [labelItems, setLabelItems] = useState<TableRecord[]>([]);
 
   const [activeViewUuid, setActiveViewUuid] = useState<string | null>(null);
   const [sortField, setSortField] = useState<string | undefined>(undefined);
@@ -854,6 +862,9 @@ export function TableDetailPage() {
   // The fields a barcode can fill. No barcode field on the create form means no
   // barcode entries in the Add record menu: a scan would have nowhere to go.
   const scanTargets = useMemo(() => barcodeTargets(createFields), [createFields]);
+  // Whether there is a barcode to print. Asked of the table's columns rather than the
+  // view's, like the QR dialog: a column hidden on screen still prints.
+  const hasBarcode = (columns.data ?? []).some((c) => c.type === "barcode");
   const fillTarget =
     scanTargets.find((f) => f.column.uuid === fillTargetUuid) ??
     scanTargets[0] ??
@@ -1529,6 +1540,7 @@ export function TableDetailPage() {
           onEdit={(item) => setRecordDialog({ open: true, item })}
           onShare={(item) => setSharingItem(item)}
           onQr={(item) => setQrItems([item])}
+          onBarcode={hasBarcode ? (item) => setLabelItems([item]) : undefined}
           onDelete={confirmDeleteItem}
         />
       ) : (
@@ -1868,6 +1880,15 @@ export function TableDetailPage() {
                     onClick: () => setQrItems([row]),
                   },
                   {
+                    key: "barcode",
+                    icon: "pi pi-barcode",
+                    label: "Barcode label",
+                    // Ungated for the QR action's reason: printing is a read, and
+                    // here nothing even goes back to the server.
+                    visible: hasBarcode,
+                    onClick: () => setLabelItems([row]),
+                  },
+                  {
                     key: "archive",
                     icon: "pi pi-box",
                     label: "Archive record",
@@ -1913,6 +1934,15 @@ export function TableDetailPage() {
             size="small"
             onClick={() => setQrItems(selection)}
           />
+          {hasBarcode && (
+            <Button
+              label="Barcode labels"
+              icon="pi pi-barcode"
+              text
+              size="small"
+              onClick={() => setLabelItems(selection)}
+            />
+          )}
           {deletableSelection.length > 0 && (
             <>
               {/* Archive first, and not in danger red: of the two ways to clear a
@@ -2073,6 +2103,15 @@ export function TableDetailPage() {
             canConfigure={tableActions.has("configure")}
             visible
             onHide={() => setQrItems([])}
+          />
+        )}
+        {labelItems.length > 0 && (
+          <BarcodeLabelsDialog
+            lst={table.data}
+            columns={columns.data ?? []}
+            items={labelItems}
+            visible
+            onHide={() => setLabelItems([])}
           />
         )}
       </Suspense>

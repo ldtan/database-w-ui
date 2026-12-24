@@ -23,6 +23,7 @@ import { FormSection } from "../../components/Field";
 import { api } from "../../lib/api";
 import { downloadBlob, downloadFile } from "../../lib/download";
 import { BULK_MAX } from "../../lib/limits";
+import { printNode } from "../../lib/print";
 import { byteLength, encode, payloadText, type EncodedQr } from "../../lib/qr";
 import type { Column, TableRecord, TableRead } from "../../lib/types";
 import {
@@ -47,9 +48,6 @@ const SIZES = [
   { label: "Medium — 35 mm", value: 35 },
   { label: "Large — 50 mm", value: 50 },
 ];
-
-/** The class the print stylesheet keys off. See `index.css`. */
-const PRINTING = "qr-printing";
 
 export function QrCodeDialog({
   tableUuid,
@@ -198,42 +196,9 @@ export function QrCodeDialog({
   }
 
   function print() {
-    // **Copy the codes to a top-level container, then hide everything else by `display`.**
-    //
-    // The tidier-looking version of this — leave the sheet where it is and use
-    // `visibility: hidden` on the app, `visible` on the subtree — was tried and is
-    // broken: `visibility` is the one property a descendant can turn back on, which means
-    // it is also the one a component library can. PrimeReact sets it on
-    // `.p-button-label`, so every button's text printed straight through its hidden
-    // parent and the page came out with "Settings", "Add record" and "Delete selected"
-    // scattered around the codes.
-    //
-    // `display: none` cannot be overridden from inside, but it also takes the whole
-    // subtree with it — so the content has to be a *sibling* of what is hidden rather
-    // than nested in a dialog that is itself hidden. Hence the clone.
-    //
-    // A clone rather than a move: the originals stay mounted and React keeps owning them,
-    // and there is nothing interactive to lose — the codes are `<img>` tags with data:
-    // URLs and a caption, all of which survive `cloneNode` intact (including the inline
-    // `--qr-size`).
-    const source = printRef.current;
-    if (!source) return;
-
-    const host = document.createElement("div");
-    host.id = "qr-print-root";
-    host.appendChild(source.cloneNode(true));
-    document.body.appendChild(host);
-    document.documentElement.classList.add(PRINTING);
-
-    const clear = () => {
-      document.documentElement.classList.remove(PRINTING);
-      host.remove();
-    };
-    // `afterprint` is the reliable signal; the timeout is the fallback for a browser that
-    // never fires it, because leaving the class on would blank the app.
-    window.addEventListener("afterprint", clear, { once: true });
-    window.setTimeout(clear, 60_000);
-    window.print();
+    // The shared print path — see `lib/print.ts` for why it clones the sheet to the top
+    // of the document rather than printing it where it is.
+    if (printRef.current) printNode(printRef.current);
   }
 
   const busy =
