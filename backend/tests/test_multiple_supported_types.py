@@ -30,6 +30,7 @@ UNSUPPORTED = [
     "link",
     "email",
     "phone",
+    "barcode",
     "location",
     "color",
     "rating",

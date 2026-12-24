@@ -238,6 +238,7 @@ Common `config` keys (all optional unless noted):
 | `link`        | URL `string`                               | `allowed_schemes?` (default `["http", "https"]`), `label?`, `max_length?` |
 | `email`       | address `string`, trimmed and lowercased   | `max_length?` |
 | `phone`       | E.164 `string` (`+639171234567`)           | `default_region?` (ISO-3166 alpha-2), `allowed_regions?`, `display_format?` (`e164`/`national`/`international`) |
+| `barcode`     | code `string` in its format's canonical form | `barcode_format?` (`code128` default / `ean13` / `upca`); no `default`, no `multiple` |
 | `location`    | **object** `{address, lat, lng}`           | `require_coordinates?`, `default_center?` (`{lat, lng}`), `default_zoom?`, `map_link?` (`osm`/`google`/`apple`) |
 | `color`       | `#rrggbb` `string`, lowercased             | `swatches?` (a palette the picker offers) |
 | `rating`      | whole `number`, `1..max`                   | `max?` (scale, default 5, ≤ 10), `rating_icon?` (`star`/`heart`/`number`) |
@@ -375,6 +376,21 @@ Notes:
     geocoder answers `available: false` with a sentence, and the picker still takes a
     typed address and a dropped pin. Tiles are fetched by the browser directly, with
     attribution.
+- `barcode` — **the format is part of what a valid value is, not a rendering hint.**
+  Code 128 (the default) stores any printable ASCII as typed, trimmed and case kept; EAN-13
+  and UPC-A strip separators, **add** a check digit left off and **refuse** a wrong one
+  (never "correct" it — a wrong check digit means a mistyped digit, and fixing the last one
+  would store a valid code for a different product). UPC-A also reads the 13-digit form
+  scanners often report. `normalize_barcode` is both the check and the normaliser, on the
+  shared write path, so `unique` sees `4006-3813-3393-1` and `4006381333931` as one code.
+  Always a string, even all-digit, or leading zeros go. Changing `barcode_format` on a
+  column that holds values is refused unless every stored value (binned ones included) is
+  already canonical in the new format — values are never rewritten by a config save; that
+  is a conversion. A static `default` is refused: one code stamped on every record is a
+  duplicate. The dialog pre-ticks `unique` for a new barcode column; the server does not
+  force it, because a scan log repeats codes by design. Drawn client-side by `jsbarcode`
+  (lazy-loaded, `lib/barcode.ts`); the frontend mirrors the normaliser for the form's
+  preview, and `barcode.test.ts` pins it to the backend's reference codes.
 - `phone` — **the normalisation is the type.** A cell stores E.164 whatever was typed,
   so `0917 123 4567`, `+63 917 123 4567` and `09171234567` are one value: `unique`
   catches the duplicate it exists to catch, a filter for one spelling finds the others,
@@ -818,8 +834,8 @@ Notes:
   with nowhere to put a per-group number. Doing it properly means an aggregate row inside
   the table.
 - **Further column types:** `attachment`.
-  (`link`, `user`, `group`, `email`, `phone`, `location`, `color`, `rating` and
-  `duration` are built — see §5.)
+  (`link`, `user`, `group`, `email`, `phone`, `barcode`, `location`, `color`, `rating`
+  and `duration` are built — see §5.)
 - **Client-streamed export downloads:** export streams server-side (§ records), but the
   browser still buffers the whole file in memory before saving (an SPA with bearer auth
   can't stream a plain link to disk). For very large exports, stream to a temp file /

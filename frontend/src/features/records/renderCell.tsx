@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { barcodeFormat } from "../../lib/barcode";
 import { isColor, normalizeColor } from "../../lib/color";
 import { stripHtml } from "../../lib/display";
 import { durationFormat, formatDuration } from "../../lib/duration";
@@ -12,6 +13,7 @@ import { displayTemporal, isTemporal } from "../../lib/temporal";
 import type { Column, TableRecord } from "../../lib/types";
 import { LookupCell } from "../lookups/LookupControls";
 import { PrincipalCell, type PrincipalType } from "../principals/PrincipalControls";
+import { BarcodeImage } from "./BarcodeImage";
 import { textMode } from "./recordValues";
 
 /**
@@ -181,6 +183,21 @@ export function renderCell(
             aria-hidden
           />
         ))}
+      </span>
+    );
+  }
+  if (column.type === "barcode") {
+    // The code, always — it is what a person reads off a label and types into a
+    // search box. The bars only where there is room for them: a row of drawings
+    // would make every grid row a label's height, and nobody scans a grid. The
+    // read-only record dialog is the "full" surface, and the one place a person
+    // might hold a phone up to the screen.
+    const code = <span className="font-mono">{String(value)}</span>;
+    if (variant !== "full" || editing) return code;
+    return (
+      <span className="inline-flex flex-col items-start gap-1">
+        {code}
+        <BarcodeImage value={String(value)} format={barcodeFormat(column)} />
       </span>
     );
   }

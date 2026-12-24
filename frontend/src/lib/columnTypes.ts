@@ -14,6 +14,7 @@ export const COLUMN_TYPE_OPTIONS: { label: string; value: ColumnType }[] = [
   { label: "Link (URL)", value: "link" },
   { label: "Email", value: "email" },
   { label: "Phone", value: "phone" },
+  { label: "Barcode", value: "barcode" },
   { label: "Location", value: "location" },
   { label: "Colour", value: "color" },
   { label: "Rating", value: "rating" },

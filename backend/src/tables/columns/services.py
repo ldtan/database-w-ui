@@ -27,9 +27,12 @@ from .models import Column, in_shape
 from .resanitize import resanitize_column, turns_rich
 from .schemas import ColumnConfig, ColumnCreate, ColumnUpdate
 from .validation import (
+    BARCODE_LABELS,
     ONUPDATE_TYPES,
+    barcode_format,
     dynamic_tokens,
     is_dynamic_default,
+    normalize_barcode,
     normalize_color,
     normalize_email,
     normalize_phone,
@@ -116,7 +119,7 @@ class ColumnService:
             old_target = (column.config or {}).get("target_table_uuid")
             # A column's type is immutable after creation; re-validate the new
             # config against the existing type, preserving settings not resent.
-            column.config = await cls._validate_config(
+            new_config = await cls._validate_config(
                 db,
                 table,
                 column.type,
@@ -129,6 +132,11 @@ class ColumnService:
                 # formula will be found under afterwards.
                 current_name=payload.name or column.name,
             )
+            if column.type == ColumnType.barcode and barcode_format(
+                was
+            ) != barcode_format(new_config):
+                await cls._refuse_unfit_barcodes(db, table, column, new_config)
+            column.config = new_config
             new_target = (column.config or {}).get("target_table_uuid")
             if str(old_target) != str(new_target):
                 # Retargeting silently invalidates any nesting pairing that
@@ -601,6 +609,18 @@ class ColumnService:
                         + " -> ".join(cycle)
                     )
 
+        if type_ == ColumnType.barcode and data.get("default") is not None:
+            # A barcode names one thing — a badge, an asset, a product — so a code
+            # stamped onto every new record is the same thing named twice. With
+            # `unique` on (the dialog's default for this type) it is a 409 on the
+            # second record; with it off, it is a label sheet of identical codes.
+            # Generating a *different* code per record is the default this type
+            # wants, and that is a separate feature rather than a static value.
+            raise ValidationError(
+                "A barcode column cannot have a default value: a barcode identifies "
+                "one thing, so the same code on every new record would be a duplicate"
+            )
+
         if type_ in PRINCIPAL_TYPES and data.get("default") is not None:
             # A user column may default to the acting user — a dynamic token resolved
             # per record, not a stored account id, so nothing rots when accounts are
@@ -672,6 +692,51 @@ class ColumnService:
             validate_scalar(type_, data, "default", default)
 
         return data
+
+    @staticmethod
+    async def _refuse_unfit_barcodes(
+        db: AsyncSession, table: Table, column: Column, config: dict
+    ) -> None:
+        """Refuse a format change that would strand values the new format cannot hold.
+
+        A barcode's format is part of what a valid value *is*: switching a Code 128
+        column to EAN-13 would leave every `STU-0042` in it as a cell that cannot be
+        drawn, and that fails validation the next time anything on its record is
+        saved — an edit to a different field, refused over a value its writer never
+        touched. So the change is allowed only when every stored value is already
+        in the new format's canonical form.
+
+        Nothing is rewritten here, including the values that *could* be (eleven
+        digits that would gain a check digit as a UPC-A). Rewriting stored values is
+        a conversion, with a preview and a report, and that machinery already exists
+        for changing a column's type; a config save silently rewriting a column's
+        contents would be the one write in the app nobody was shown.
+
+        Every record is checked, the binned ones included: restoring a record brings
+        its values back without validating them again.
+        """
+        key = str(column.uuid)
+        cell = TableRecord.data[key].astext
+        rows = await db.execute(
+            select(cell)
+            .where(TableRecord.table_id == table.id, cell.is_not(None))
+            .distinct()
+        )
+        unfit = []
+        for (value,) in rows:
+            try:
+                fits = normalize_barcode(config, column.name, value) == value
+            except ValidationError:
+                fits = False
+            if not fits:
+                unfit.append(value)
+        if unfit:
+            label = BARCODE_LABELS[barcode_format(config)]
+            raise ValidationError(
+                f"Column '{column.name}' cannot become {label}: {len(unfit)} stored "
+                f"value(s) are not valid {label} codes (e.g. {unfit[0]!r}). Edit or "
+                f"clear them first, or add a new barcode column."
+            )
 
     @staticmethod
     async def _validate_option_filters(

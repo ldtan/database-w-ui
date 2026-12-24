@@ -66,6 +66,12 @@ class ColumnConfig(BaseModel):
     default_region: Optional[str] = None  # ISO-3166 alpha-2, e.g. "PH"
     allowed_regions: Optional[list[str]] = None
     display_format: Optional[str] = None  # e164 | national | international
+    # barcode — a cell is the code as printed under the bars, in the canonical form
+    # of its symbology (see `validation.normalize_barcode`). The format is not a UI
+    # hint: it decides what a valid value *is* — Code 128 takes any printable ASCII,
+    # EAN-13 and UPC-A take digits with a check digit — so changing it on a column
+    # that holds values is refused unless every one already fits. Unset means Code 128.
+    barcode_format: Optional[str] = None  # code128 | ean13 | upca
     # location — a cell is an OBJECT: {address, lat, lng}, the only non-scalar cell
     # shape in the system. `require_coordinates` refuses an address with no pin;
     # `default_center`/`default_zoom` say where the picker opens; `map_link` picks

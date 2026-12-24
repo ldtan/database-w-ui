@@ -180,6 +180,9 @@ export interface ColumnConfig {
   default_region?: string;
   allowed_regions?: string[];
   display_format?: "e164" | "national" | "international";
+  /** Barcode columns only. The symbology, which decides what a valid value *is*
+   *  — not a UI hint. Unset means Code 128. See `lib/barcode.ts`. */
+  barcode_format?: "code128" | "ean13" | "upca";
   /** Location columns only. A cell is an OBJECT — `{address, lat, lng}` — which
    *  is why `lib/location.ts` exists: `String(value)` on one is `[object Object]`,
    *  so every surface that shows a location goes through that module. */

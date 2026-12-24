@@ -32,6 +32,7 @@ import {
   type PhoneFormat,
 } from "../../lib/phone";
 import type { CountryCode } from "libphonenumber-js/max";
+import { BARCODE_FORMATS, type BarcodeFormat } from "../../lib/barcode";
 import { RATING_MAX } from "../../lib/rating";
 import { isTemporal, parseTemporal, serializeTemporal } from "../../lib/temporal";
 import { useToast } from "../../lib/toast";
@@ -128,14 +129,16 @@ const SHARED = "__shared__";
 // is evaluated in dependency order on every write. `choice` is here because a cell
 // stores its label, and the temporal two because a cell is an ISO string that AGE and
 // DT_FORMAT can read.
-// `email` is here because a cell is plain text with a checked grammar; `color` and
-// `link` are not, because a hex code and a URL are things nobody computes over.
+// `email` and `barcode` are here because a cell is plain text with a checked
+// grammar; `color` and `link` are not, because a hex code and a URL are things
+// nobody computes over.
 const FORMULA_REFERENCEABLE: ColumnType[] = [
   "number",
   "rating",
   "duration",
   "text",
   "email",
+  "barcode",
   "calculated",
   "choice",
   "date",
@@ -264,6 +267,9 @@ export function ColumnDialog({
   const [ratingIcon, setRatingIcon] = useState("star");
   // Duration: how seconds are written. A display setting, like `number_format`.
   const [durationFmt, setDurationFmt] = useState("h:mm");
+  // Barcode: the symbology. Not a display setting — it decides what a valid code
+  // is — which is why it sits in Options rather than folded under Advanced.
+  const [barcodeFmt, setBarcodeFmt] = useState<BarcodeFormat>("code128");
   // Which workspace's tables the target dropdown is drawn from. A lookup can point
   // at any table the user can view — their own across workspaces, or one shared
   // with them (the SHARED bucket). Defaults to the current table's workspace.
@@ -358,6 +364,7 @@ export function ColumnDialog({
       setSwatchText("");
       setRatingIcon("star");
       setDurationFmt("h:mm");
+      setBarcodeFmt("code128");
       setPhoneRegion(null);
       setPhoneAllowed([]);
       setPhoneDisplay("international");
@@ -399,6 +406,7 @@ export function ColumnDialog({
       setSwatchText("");
       setRatingIcon("star");
       setDurationFmt("h:mm");
+      setBarcodeFmt("code128");
       setPhoneRegion(null);
       setPhoneAllowed([]);
       setPhoneDisplay("international");
@@ -453,6 +461,7 @@ export function ColumnDialog({
     setPhoneDisplay((config.display_format as string) ?? "international");
     setRatingIcon((config.rating_icon as string) ?? "star");
     setDurationFmt((config.duration_format as string) ?? "h:mm");
+    setBarcodeFmt((config.barcode_format as BarcodeFormat) ?? "code128");
     // Left null so the seeding effect can resolve which workspace the stored
     // target lives in (the config only records the table, not its workspace).
     setTargetWorkspace(null);
@@ -655,6 +664,9 @@ export function ColumnDialog({
     // record starts at — which is what `default_center` already expresses,
     // without writing a value into cells nobody chose.
     type !== "location" &&
+    // A barcode names one thing, so one code stamped on every new record is a
+    // duplicate rather than a default; the server refuses it.
+    type !== "barcode" &&
     !(supportsOnUpdate && onUpdate !== "");
   // Options for the choice "default option" dropdown, from the shorthand as typed.
   const choiceLabels = choices
@@ -751,6 +763,12 @@ export function ColumnDialog({
           .map((s) => s.trim())
           .filter(Boolean);
         config.swatches = swatches.length ? swatches : null;
+      }
+      if (type === "barcode") {
+        // `null` at the default, like `rating_icon`: unset already means Code 128.
+        // Always sent, so switching back to Code 128 is an explicit write rather
+        // than an omitted key the PATCH merge would ignore.
+        config.barcode_format = barcodeFmt === "code128" ? null : barcodeFmt;
       }
       if (type === "user" || type === "group") config.multiple = multiple;
       if (type === "lookup") {
@@ -927,7 +945,7 @@ export function ColumnDialog({
    * them, so those types no longer have an Options section at all.
    */
   const hasOptions =
-    isCalculated || ["text", "choice", "lookup"].includes(type);
+    isCalculated || ["text", "choice", "lookup", "barcode"].includes(type);
 
   return (
     <AppDialog
@@ -1039,7 +1057,20 @@ export function ColumnDialog({
               }
               optionDisabled="disabled"
               onChange={(e) => {
-                setType(e.value as ColumnType);
+                const next = e.value as ColumnType;
+                // A new barcode column starts unique: a barcode almost always
+                // names one badge, asset or product. Pre-ticked rather than forced,
+                // because a scan log — the same badge every morning — is the
+                // legitimate exception, and the section is opened so the ticked box
+                // is in view rather than a constraint nobody saw being set. Only on
+                // create: a copy or a conversion carries the source's own setting.
+                if (!column && next === "barcode") {
+                  setUnique(true);
+                  setAdvancedOpen(true);
+                } else if (!column && type === "barcode") {
+                  setUnique(false);
+                }
+                setType(next);
                 // The default/on-update controls are type-specific.
                 resetDefaults();
               }}
@@ -1051,6 +1082,28 @@ export function ColumnDialog({
 
         {hasOptions && (
           <FormSection title="Options">
+            {type === "barcode" && (
+              <Field
+                label="Format"
+                htmlFor="col-barcode-format"
+                hint={
+                  (BARCODE_FORMATS.find((f) => f.value === barcodeFmt)?.hint ?? "") +
+                  (editing
+                    ? " Changing it is refused while any stored code doesn't fit the new format."
+                    : "")
+                }
+              >
+                <Dropdown
+                  inputId="col-barcode-format"
+                  value={barcodeFmt}
+                  options={BARCODE_FORMATS}
+                  optionLabel="label"
+                  optionValue="value"
+                  onChange={(e) => setBarcodeFmt(e.value as BarcodeFormat)}
+                  className="w-full"
+                />
+              </Field>
+            )}
             {type === "text" && (
               <>
                 <Field

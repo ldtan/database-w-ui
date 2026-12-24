@@ -2139,6 +2139,8 @@ export interface components {
             allowed_regions?: string[] | null;
             /** Display Format */
             display_format?: string | null;
+            /** Barcode Format */
+            barcode_format?: string | null;
             /** Require Coordinates */
             require_coordinates?: boolean | null;
             /** Default Center */
@@ -2218,7 +2220,7 @@ export interface components {
          * ColumnType
          * @enum {string}
          */
-        ColumnType: "text" | "number" | "checkbox" | "choice" | "lookup" | "link" | "email" | "phone" | "location" | "color" | "rating" | "duration" | "user" | "group" | "date" | "time" | "datetime" | "calculated";
+        ColumnType: "text" | "number" | "checkbox" | "choice" | "lookup" | "link" | "email" | "phone" | "barcode" | "location" | "color" | "rating" | "duration" | "user" | "group" | "date" | "time" | "datetime" | "calculated";
         /** ColumnUpdate */
         ColumnUpdate: {
             /** Name */

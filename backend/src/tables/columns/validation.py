@@ -267,6 +267,123 @@ def normalize_phone(config: dict, name: str, value: str) -> str:
     )
 
 
+# barcode — the symbologies a column can be drawn in, Code 128 first because it is
+# the default: it takes any printable ASCII, which is what an ID, an asset tag or a
+# badge number is. EAN-13 and UPC-A are the retail product codes, and they are
+# digits with a check digit, which is a property of the value rather than of the
+# drawing — so the format is validated, not just rendered.
+BARCODE_FORMATS = ("code128", "ean13", "upca")
+BARCODE_LABELS = {"code128": "Code 128", "ean13": "EAN-13", "upca": "UPC-A"}
+_DEFAULT_BARCODE_FORMAT = "code128"
+# Long enough for any ID worth printing, short enough to stay scannable. A Code 128
+# symbol grows ~11 modules per character, so at 80 it is already wider than a label;
+# the frontend warns well before this, the way the QR dialog warns about density.
+BARCODE_MAX_LENGTH = 80
+# Total digits *with* the check digit. Both are GS1 GTINs and share one check-digit
+# rule, which is why UPC-A is EAN-13 with a leading zero to every scanner.
+_GTIN_LENGTHS = {"ean13": 13, "upca": 12}
+# What people put between the digit groups when they type a product code off a box:
+# "4 006381 333931", "036000-29145-2". Stripped, never stored.
+_GTIN_SEPARATORS_RE = re.compile(r"[\s-]")
+# ASCII digits only. `str.isdigit` would let "²" and Arabic-Indic digits through,
+# and no barcode can carry either.
+_DIGITS_RE = re.compile(r"[0-9]+\Z")
+
+
+def barcode_format(config: dict) -> str:
+    """A barcode column's symbology, defaulting to Code 128."""
+    fmt = config.get("barcode_format")
+    return fmt if fmt in BARCODE_FORMATS else _DEFAULT_BARCODE_FORMAT
+
+
+def gtin_check_digit(body: str) -> str:
+    """The GS1 check digit for the digits before it (EAN-13 and UPC-A alike).
+
+    Weights alternate 3, 1, 3, … starting from the digit *nearest* the check digit,
+    which is what makes the rule independent of the code's length — and why a UPC-A
+    with a zero in front is a valid EAN-13 with the same check digit.
+    """
+    total = sum(
+        int(digit) * (3 if i % 2 == 0 else 1)
+        for i, digit in enumerate(reversed(body))
+    )
+    return str((10 - total % 10) % 10)
+
+
+def normalize_barcode(config: dict, name: str, value) -> str:
+    """A barcode in the form the column stores, or a `ValidationError`.
+
+    **Like `normalize_phone`, the normalisation is the check.** It runs on the write
+    path every caller shares (`_validate_value`), and `validate_scalar` re-runs it for
+    a value that reached the column any other way, so one function decides both what
+    is valid and what is stored:
+
+    - **Code 128** — trimmed, and otherwise stored exactly as typed. Case is kept:
+      `ab-1` and `AB-1` are two different codes to a scanner. Only printable ASCII,
+      because that is all the symbology can draw; "Café" is refused here rather than
+      drawn as something else.
+    - **EAN-13 / UPC-A** — separators stripped, and the check digit *added* when it
+      was left off (12 / 11 digits) or *verified* when it was not. A wrong check
+      digit is refused rather than corrected: it means a digit was mistyped, and
+      "fixing" the last one would store a valid code for a different product.
+
+    That is what lets `unique` see `4006-3813-3393-1` and `4006381333931` as one
+    value, and a filter find both.
+
+    A JSON integer is accepted and read as its digits, because an API client sending
+    an EAN would naturally send a number. Stored as a string either way — as a
+    number, a code's leading zeros would be gone.
+    """
+    if isinstance(value, int) and not isinstance(value, bool):
+        value = str(value)
+    if not isinstance(value, str):
+        _expect(name, "a barcode")
+
+    fmt = barcode_format(config)
+    if fmt == "code128":
+        code = value.strip()
+        if not code:
+            _expect(name, "a barcode")
+        bad = next((ch for ch in code if not " " <= ch <= "~"), None)
+        if bad is not None:
+            raise ValidationError(
+                f"Column '{name}': a Code 128 barcode can only hold letters, digits "
+                f"and ASCII symbols, not {bad!r}"
+            )
+        if len(code) > BARCODE_MAX_LENGTH:
+            raise ValidationError(
+                f"Column '{name}': a barcode can be at most {BARCODE_MAX_LENGTH} "
+                f"characters"
+            )
+        return code
+
+    total = _GTIN_LENGTHS[fmt]
+    label = BARCODE_LABELS[fmt]
+    # By sound, not spelling: "an EAN-13" (ee-an), "a UPC-A" (you-pee-see).
+    kind = f"{'an' if fmt == 'ean13' else 'a'} {label}"
+    digits = _GTIN_SEPARATORS_RE.sub("", value)
+    if fmt == "upca" and len(digits) == 13 and digits.startswith("0"):
+        # Scanners commonly report a UPC-A as the EAN-13 it is a subset of, with a
+        # zero in front. Same code, same check digit — so it is read, not refused.
+        digits = digits[1:]
+    if not _DIGITS_RE.fullmatch(digits):
+        raise ValidationError(f"Column '{name}': {kind} barcode is digits only")
+    if len(digits) == total - 1:
+        return digits + gtin_check_digit(digits)
+    if len(digits) != total:
+        raise ValidationError(
+            f"Column '{name}': {kind} barcode has {total - 1} digits, or {total} "
+            f"with its check digit"
+        )
+    expected = gtin_check_digit(digits[:-1])
+    if digits[-1] != expected:
+        raise ValidationError(
+            f"Column '{name}': {value.strip()!r} has the wrong check digit for "
+            f"{label} (expected {expected}) — a digit was probably mistyped"
+        )
+    return digits
+
+
 def normalize_color(value: str) -> str:
     """A colour as it is stored: `#rrggbb`, lowercased, shorthand expanded."""
     text = value.strip().lower()
@@ -568,6 +685,13 @@ def validate_config_constraints(column_type: ColumnType, config: dict) -> None:
                 f"'display_format' must be one of {', '.join(sorted(_PHONE_FORMATS))}"
             )
 
+    elif column_type == ColumnType.barcode:
+        fmt = config.get("barcode_format")
+        if fmt is not None and fmt not in BARCODE_FORMATS:
+            raise ValidationError(
+                f"'barcode_format' must be one of {', '.join(BARCODE_FORMATS)}"
+            )
+
     elif column_type == ColumnType.location:
         centre = config.get("default_center")
         if centre is not None:
@@ -766,6 +890,12 @@ def validate_scalar(column_type: ColumnType, config: dict, name: str, value) -> 
         # is what makes a value arriving any other way (a column default, a
         # conversion) meet the same bar.
         normalize_phone(config, name, value)
+
+    elif column_type == ColumnType.barcode:
+        # The normaliser is the check, as it is for a phone number; on the record
+        # path `_validate_value` has already run it, and running it again on its own
+        # output is a no-op by construction (a canonical code normalises to itself).
+        normalize_barcode(config, name, value)
 
     elif column_type == ColumnType.location:
         # The one cell shape in the system that is an object rather than a scalar or
