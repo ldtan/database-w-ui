@@ -258,6 +258,7 @@ const TYPE_HELP: Record<string, string> = {
   link: "A web address that becomes clickable. You can show friendly words in place of the address.",
   email: "An e-mail address, checked as you save it and tidied into one spelling — Ada@Example.com and ada@example.com are stored as the same address, so a search for one finds the other and Unique catches the duplicate.",
   phone: "A phone number. Pick the country and type it however you like — 0917 123 4567, +63 917 123 4567 — and it is stored one way, so the same number typed two ways is one number. Set a default country if most of your numbers are local; without one, every number has to carry its own country code.",
+  barcode: "A code that prints as a barcode — a student ID, an asset tag, a product code. Type it in a plain box and the barcode is drawn underneath as you go; the table shows the code, and opening a record shows both. Pick the format: Code 128 for IDs and badges (letters, digits and symbols), or EAN-13 / UPC-A for retail product codes, where the check digit is added for you if you leave it off and a wrong one is caught. New barcode columns start as Unique, since a barcode usually names one thing — untick it for a log where the same code turns up again.",
   location: "A place: an address, a point on a map, or both. Search for the address, or drop a pin — and a cell shows a link out to a map. Filtering and sorting use the address, which is the half a person can read.",
   color: "A colour, picked from a swatch or typed as a hex code like #3366ff. You can offer a palette of your own; it suggests, it doesn't restrict, because the point of a colour field is picking one.",
   rating: "A score out of five — or out of whatever you set, up to ten — shown as stars, hearts or a plain number. An empty cell means unrated, so ratings start at 1.",
@@ -1003,7 +1004,8 @@ export function GuidePage({ standalone = false }: { standalone?: boolean }) {
           <Code>unit_price</Code> — not by its pretty display name. These kinds of
           column can be named: <strong>Number</strong>, <strong>Rating</strong>,{" "}
           <strong>Duration</strong>, <strong>Text</strong> (any input style),{" "}
-          <strong>Email</strong>, <strong>Choice</strong>, <strong>Date</strong>,{" "}
+          <strong>Email</strong>, <strong>Barcode</strong>, <strong>Choice</strong>,{" "}
+          <strong>Date</strong>,{" "}
           <strong>Date &amp; time</strong>, and another <strong>Calculated</strong>{" "}
           column — so a <em>Total</em> can build on a <em>Subtotal</em>, as long as
           the two don’t end up depending on each other.

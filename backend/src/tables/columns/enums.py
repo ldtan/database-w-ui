@@ -14,6 +14,7 @@ class ColumnType(str, enum.Enum):
     link = "link"
     email = "email"
     phone = "phone"
+    barcode = "barcode"
     location = "location"
     color = "color"
     rating = "rating"
@@ -75,12 +76,16 @@ NUMERIC_TYPES = frozenset({
 # person would expect to see. `email` is in because it is plain text with a checked
 # grammar — "the address, or a fallback" and "the part after the @" are ordinary
 # things to ask, and nothing about the check makes the string less readable.
+# `barcode` is in for the same reason: the cell is the code as printed under the
+# bars, and "the prefix before the dash" or "STU- plus the number" is ordinary text
+# work, not a question about the drawing.
 FORMULA_REFERENCEABLE_TYPES = frozenset({
     ColumnType.number,
     ColumnType.rating,
     ColumnType.duration,
     ColumnType.text,
     ColumnType.email,
+    ColumnType.barcode,
     ColumnType.calculated,
     ColumnType.choice,
     ColumnType.date,

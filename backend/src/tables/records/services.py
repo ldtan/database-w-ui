@@ -28,6 +28,7 @@ from ..columns.models import Column, in_shape
 from ..columns.richtext import is_rich, sanitize
 from ..columns.validation import (
     LOCATION_KEYS,
+    normalize_barcode,
     normalize_color,
     normalize_email,
     normalize_phone,
@@ -1800,6 +1801,15 @@ class TableRecordService:
             # `validate_scalar` below re-runs it only for the sake of a value that
             # reached the column some other way.
             value = normalize_phone(column.config or {}, column.name, value)
+        if column.type == ColumnType.barcode and (
+            isinstance(value, str)
+            or (isinstance(value, int) and not isinstance(value, bool))
+        ):
+            # Stored in its symbology's canonical form — separators gone, a missing
+            # EAN/UPC check digit added — so a code typed off a box and the same code
+            # read by a scanner are one value. `unique` exists on this type mostly to
+            # catch exactly that pair.
+            value = normalize_barcode(column.config or {}, column.name, value)
         if column.type == ColumnType.choice and (column.config or {}).get("allow_other"):
             # An "other" answer is typed, so it arrives with whatever spacing was
             # typed around it, and it is stored as the value itself. Trimmed for

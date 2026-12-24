@@ -63,6 +63,26 @@ a:focus-visible {
   color: var(--danger);
 }
 
+/* A barcode drawn in a cell, the record dialog or a form preview. White behind it
+   in every theme for the same reason as a QR code below: a scanner needs the light
+   bars light. Width follows the code's own length up to the space it is given, and
+   the height follows the width so the bars never stretch. */
+.barcode-image {
+  display: block;
+  max-width: 100%;
+  width: auto;
+  height: auto;
+  max-height: 7rem;
+  background: #fff;
+  border-radius: 2px;
+}
+/* Holds the drawing's height while the encoder loads, so nothing jumps. */
+.barcode-pending {
+  width: 12rem;
+  height: 5.5rem;
+  background: var(--surface-2);
+}
+
 /* ============================================================
    QR codes, on screen and on paper
 

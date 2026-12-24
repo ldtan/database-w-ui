@@ -89,7 +89,14 @@ describe("needsFullEditor", () => {
   });
 
   it("is false for the other new scalar types, which do fit in a row", () => {
-    for (const type of ["email", "phone", "color", "rating", "duration"] as const) {
+    for (const type of [
+      "email",
+      "phone",
+      "barcode",
+      "color",
+      "rating",
+      "duration",
+    ] as const) {
       expect(needsFullEditor(column({ type }))).toBe(false);
     }
   });

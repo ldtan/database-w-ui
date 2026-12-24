@@ -12,6 +12,7 @@ import {
   formatDuration,
   parseDuration,
 } from "../../lib/duration";
+import { barcodeFormat, normalizeBarcodeQuery } from "../../lib/barcode";
 import { ratingScale } from "../../lib/rating";
 import { filterTokenLabel, filterTokens, isTemporal } from "../../lib/temporal";
 import type { Column, FilterCondition } from "../../lib/types";
@@ -138,6 +139,28 @@ export function FilterConditionsEditor({
                   column={col}
                   value={cond.value}
                   onChange={(v) => update(i, { value: v })}
+                />
+              ) : col?.type === "barcode" ? (
+                // A box like text's, tidied on blur into the form the column
+                // stores codes in — see `normalizeBarcodeQuery`. Without it, an
+                // EAN typed off a box with its dashes would find nothing.
+                <InputText
+                  value={(cond.value as string) ?? ""}
+                  onChange={(e) => update(i, { value: e.target.value })}
+                  onBlur={(e) => {
+                    const exact = ["is", "is_not", "=", "!=", "eq", "neq"].includes(
+                      cond.operator,
+                    );
+                    const tidy = normalizeBarcodeQuery(
+                      barcodeFormat(col),
+                      e.target.value,
+                      exact,
+                    );
+                    if (tidy !== e.target.value) update(i, { value: tidy });
+                  }}
+                  className="font-mono"
+                  style={{ width: 160 }}
+                  aria-label={`Condition ${i + 1} value`}
                 />
               ) : col?.type === "checkbox" ? (
                 // A checkbox had no branch at all and fell through to the free-text

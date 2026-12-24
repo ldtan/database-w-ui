@@ -35,6 +35,7 @@ import { LocationField } from "../locations/LocationField";
 import { LookupField } from "../lookups/LookupControls";
 import { PrincipalField } from "../principals/PrincipalControls";
 import { ReferencePicker } from "../references/ReferencePicker";
+import { BarcodeField } from "./BarcodeField";
 import { PhoneInput } from "./PhoneInput";
 import { TemporalInput } from "./TemporalInput";
 import { clearedNested, textMode, type ResolvedField } from "./recordValues";
@@ -510,6 +511,17 @@ export function RecordField({
     case "phone":
       return (
         <PhoneInput
+          id={id}
+          column={column}
+          value={value}
+          disabled={disabled}
+          onChange={onChange}
+          compact={compact}
+        />
+      );
+    case "barcode":
+      return (
+        <BarcodeField
           id={id}
           column={column}
           value={value}
