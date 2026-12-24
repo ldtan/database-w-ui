@@ -1005,7 +1005,10 @@ only this" cannot be expressed structurally. The arrangement is: mark the subtre
 `@media print` block in `index.css` hide everything else. **A second print view must reuse
 that pattern rather than add a parallel one**, or the two blocks will each hide the other's
 content. The class is removed on `afterprint` with a timeout fallback, because a browser that
-never fires that event would otherwise leave the app blank.
+never fires that event would otherwise leave the app blank. The barcode labels sheet is that
+second view: it calls the same `lib/print.ts::printNode` the QR dialog now does, and adds only
+its own width rule inside the same print block — so there is still one mechanism, in one
+place, with the names (`qr-printing`, `#qr-print-root`) kept for history.
 
 **`tables.settings` merges shallowly.** Sending `qr` replaces the whole `qr` object rather
 than merging into it — right, because `columns` and `include_uuid` are one answer to "what is

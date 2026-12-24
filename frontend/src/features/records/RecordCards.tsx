@@ -41,6 +41,8 @@ interface Props {
   onEdit: (item: TableRecord) => void;
   onShare: (item: TableRecord) => void;
   onQr: (item: TableRecord) => void;
+  /** Undefined when the table has no barcode column — the action then drops out. */
+  onBarcode?: (item: TableRecord) => void;
   onDelete: (item: TableRecord) => void;
 }
 
@@ -81,6 +83,7 @@ export function RecordCards({
   onEdit,
   onShare,
   onQr,
+  onBarcode,
   onDelete,
 }: Props) {
   const selected = new Set(selection.map((item) => item.uuid));
@@ -209,6 +212,13 @@ export function RecordCards({
                       // record, and the card is on screen because the caller may read
                       // it. The server re-checks when it builds the payload.
                       onClick: () => onQr(item),
+                    },
+                    {
+                      key: "barcode",
+                      icon: "pi pi-barcode",
+                      label: "Barcode label",
+                      visible: !!onBarcode,
+                      onClick: () => onBarcode?.(item),
                     },
                     {
                       key: "delete",

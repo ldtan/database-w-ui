@@ -1498,6 +1498,14 @@ export function GuidePage({ standalone = false }: { standalone?: boolean }) {
             file with it.
           </li>
         </ul>
+        <p>
+          <strong>Barcode labels</strong> work the same way for a table with a Barcode
+          column: <Ui>Barcode label</Ui> on a row, or <Ui>Barcode labels</Ui> in the
+          selection bar. Each label is the record’s barcode with its name underneath;
+          pick a printed width and click <Ui>Print</Ui>, or save a single one as a{" "}
+          <Ui>PNG</Ui> or <Ui>SVG</Ui>. A record with no code yet is simply left off,
+          and the sheet tells you which ones.
+        </p>
             </Section>
 
       <Section id="find" title="Find records: search, sort, group, filter">

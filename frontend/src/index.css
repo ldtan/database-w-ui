@@ -166,6 +166,40 @@ a:focus-visible {
   border-radius: var(--radius, 4px);
 }
 
+/* Barcode labels: the same sheet shape as the QR codes above, sized by width. A 1D code
+   is a strip whose length depends on its contents, so the width is set and the height
+   follows — the square sizing `.qr-cell img` uses would stretch the bars. */
+.barcode-sheet {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-content: flex-start;
+}
+.barcode-single {
+  display: flex;
+  justify-content: center;
+  padding: 0.5rem 0;
+}
+.barcode-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.barcode-cell img {
+  background: #fff;
+  height: auto;
+}
+.barcode-single .barcode-cell img {
+  width: 20rem;
+}
+.barcode-sheet .barcode-cell img {
+  width: 10rem;
+}
+
 /* The print container. A *copy* of the codes is moved here, as a direct child of <body>,
    for the duration of printing — see `QrCodeDialog.print()`. Off-screen otherwise. */
 #qr-print-root {
@@ -214,5 +248,10 @@ a:focus-visible {
   :root.qr-printing .qr-cell img {
     width: var(--qr-size, 35mm);
     height: var(--qr-size, 35mm);
+  }
+  /* And the barcode labels' width, set by their dialog. Height follows the width. */
+  :root.qr-printing .barcode-cell img {
+    width: var(--barcode-width, 50mm);
+    height: auto;
   }
 }
