@@ -36,6 +36,56 @@ import { parseLocation } from "../../lib/location";
 import type { ApiUser, ApiUserGroup, Column } from "../../lib/types";
 import { deserialize, isEmptyValue, type ResolvedField } from "./recordValues";
 
+/** What a scanner is listening for. Names, not html5-qrcode's enum: this module is
+ *  in the main bundle, and importing the decoder's enum from here would drag the
+ *  ~110 kB decoder in with it. `QrScanDialog`, which is lazy, maps them. */
+export type ScanFormat = "qr" | "code128" | "ean13" | "upca";
+
+/** Where a scanned code came from, which decides how its text is read: a QR code
+ *  carries a JSON object of fields, a barcode carries one bare value. */
+export type ScanSource = "qr" | "barcode";
+
+/**
+ * The fields a barcode scan may fill: the create form's *enabled* barcode columns.
+ *
+ * A barcode carries one value and nothing to say which field it belongs to, so the
+ * person scanning picks the field — and these are the ones worth offering. A field
+ * the form makes read-only is not, for the reason `fillFromQr` refuses one: a scan
+ * is another way to fill the form, not a way around it.
+ */
+export function barcodeTargets(fields: ResolvedField[]): ResolvedField[] {
+  return fields.filter((f) => f.enabled && f.column.type === "barcode");
+}
+
+/** The formats to listen for when a scan fills `column`. Narrowed to the column's
+ *  own symbology, because a 1D decoder asked for every format misreads more often —
+ *  a smudged Code 128 can decode as a plausible EAN. */
+export function scanFormatsFor(column: Column): ScanFormat[] {
+  if (column.type === "barcode") {
+    const fmt = column.config.barcode_format;
+    return [fmt === "ean13" || fmt === "upca" ? fmt : "code128"];
+  }
+  return ["code128", "ean13", "upca"];
+}
+
+/**
+ * A barcode's text as a payload, keyed by the target column's uuid.
+ *
+ * **Never through `JSON.parse`.** That is the whole reason this is separate from
+ * `parseQrPayload`: an all-digit EAN like `4006381333931` *is* valid JSON — a
+ * number — so the QR path would accept it and then fail with "must be an object of
+ * field names", a message about a format the person never chose. Keyed by uuid
+ * rather than name so it cannot collide with anything; `fillFromQr` takes either.
+ */
+export function barcodePayload(
+  text: string,
+  column: Column,
+): Record<string, unknown> {
+  const code = text.trim();
+  if (!code) throw new Error("That barcode was empty.");
+  return { [column.uuid]: code };
+}
+
 /** A key of the payload that no field could take, and why. */
 export interface QrIssue {
   key: string; // as written in the QR

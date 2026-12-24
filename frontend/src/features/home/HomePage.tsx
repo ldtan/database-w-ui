@@ -228,9 +228,9 @@ export function HomePage() {
             A column worked out from the others — <code>qty * price</code> — that
             sorts, filters and totals like any number.
           </Capability>
-          <Capability icon="pi pi-qrcode" title="QR capture" to="/guide#qr">
-            Fill a record from a QR code, or run a scanning session for a queue of
-            people holding badges.
+          <Capability icon="pi pi-qrcode" title="QR & barcode capture" to="/guide#qr">
+            Fill a record from a QR code or barcode, or run a scanning session for a
+            queue of people holding badges — by camera or with a handheld scanner.
           </Capability>
           <Capability
             icon="pi pi-file-import"

@@ -174,7 +174,7 @@ export function RecordFormDialog({
             severity="warn"
             content={
               <div className="flex flex-col gap-1">
-                <span className="font-semibold">From the QR code:</span>
+                <span className="font-semibold">From the scan:</span>
                 <ul className="m-0 pl-4">
                   {notes.map((note, i) => (
                     <li key={i}>{note}</li>

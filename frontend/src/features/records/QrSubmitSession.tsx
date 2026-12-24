@@ -23,10 +23,17 @@
  *
  * Validation is still the server's alone — see `qrFill.ts`. Nothing here inspects
  * a value; it merges, posts, and reports what came back.
+ *
+ * **A barcode session is the same session with one field fewer to explain.** A QR
+ * code says which fields it fills; a barcode is one bare value, so the operator
+ * picks the field it goes into ("Scans fill: Student ID") alongside the presets, and
+ * that field is left out of the presets — it is the one thing every scan supplies.
+ * Everything after the read — the merge, the post, the log — is shared.
  */
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "primereact/button";
+import { Dropdown } from "primereact/dropdown";
 
 import { AppDialog } from "../../components/AppDialog";
 import { api, ApiError } from "../../lib/api";
@@ -34,7 +41,14 @@ import { useToast } from "../../lib/toast";
 import type { Column, TableRecord } from "../../lib/types";
 import { QrScanDialog } from "./QrScanDialog";
 import { RecordFields } from "./RecordFields";
-import { fillFromQr, parseQrPayload } from "./qrFill";
+import {
+  barcodePayload,
+  barcodeTargets,
+  fillFromQr,
+  parseQrPayload,
+  scanFormatsFor,
+  type ScanSource,
+} from "./qrFill";
 import {
   buildRecordData,
   isEmptyValue,
@@ -51,6 +65,8 @@ interface Props {
   presets: Record<string, unknown>;
   onPresetsChange: (values: Record<string, unknown>) => void;
   onHide: () => void;
+  /** QR codes (a JSON object of fields) or barcodes (one value, into a chosen field). */
+  source?: ScanSource;
 }
 
 /** One scan, as the log shows it. */
@@ -101,9 +117,24 @@ export function QrSubmitSession({
   presets,
   onPresetsChange,
   onHide,
+  source = "qr",
 }: Props) {
   const queryClient = useQueryClient();
   const toast = useToast();
+  const barcode = source === "barcode";
+  const noun = barcode ? "barcode" : "QR code";
+  // The field a barcode fills — offered from the form's enabled barcode columns, the
+  // first by default. Unused for a QR session, whose codes name their own fields.
+  const targets = barcode ? barcodeTargets(fields) : [];
+  const [targetUuid, setTargetUuid] = useState<string | null>(
+    targets[0]?.column.uuid ?? null,
+  );
+  const target =
+    targets.find((f) => f.column.uuid === targetUuid) ?? targets[0] ?? null;
+  // The presets a person can set: everything, minus the field each scan supplies.
+  const presetFields = target
+    ? fields.filter((f) => f.column.uuid !== target.column.uuid)
+    : fields;
   const [scanning, setScanning] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -122,7 +153,7 @@ export function QrSubmitSession({
     // and it would cover the camera. The log below the preview is the feedback.
   });
 
-  const presetNotes = fields
+  const presetNotes = presetFields
     .filter((field) => !isEmptyValue(presets[field.column.uuid]))
     .map((field) => describePreset(field, presets[field.column.uuid]));
 
@@ -134,10 +165,19 @@ export function QrSubmitSession({
     setBusy(true);
     setError(null);
     try {
-      const payload = parseQrPayload(text);
+      let payload: Record<string, unknown>;
+      if (barcode) {
+        if (!target) {
+          setError("This table has no barcode field to fill.");
+          return;
+        }
+        payload = barcodePayload(text, target.column);
+      } else {
+        payload = parseQrPayload(text);
+      }
       const fill = await fillFromQr(tableUuid, fields, payload);
       if (fill.filled.length === 0 && fill.issues.length === 0) {
-        setError("This QR code has no fields for this table.");
+        setError(`This ${noun} has no fields for this table.`);
         return;
       }
 
@@ -177,9 +217,7 @@ export function QrSubmitSession({
         });
       }
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Could not read that QR code.",
-      );
+      setError(err instanceof Error ? err.message : `Could not read that ${noun}.`);
     } finally {
       setBusy(false);
     }
@@ -189,7 +227,7 @@ export function QrSubmitSession({
     if (added > 0) {
       toast.success(
         `${added} record${added === 1 ? "" : "s"} added`,
-        "Submitted from QR codes",
+        barcode ? "Submitted from barcodes" : "Submitted from QR codes",
       );
     }
     onHide();
@@ -207,25 +245,52 @@ export function QrSubmitSession({
             <Button label="Cancel" text onClick={onHide} />
             <Button
               label="Start scanning"
-              icon="pi pi-qrcode"
+              icon={barcode ? "pi pi-barcode" : "pi pi-qrcode"}
               onClick={() => setScanning(true)}
-              disabled={fields.length === 0}
+              disabled={fields.length === 0 || (barcode && !target)}
             />
           </>
         }
       >
         <div className="flex flex-col gap-4">
+          {barcode && (
+            <div className="flex flex-col gap-1">
+              <label className="field-label" htmlFor="scan-target">
+                Scans fill
+              </label>
+              {targets.length > 1 ? (
+                <Dropdown
+                  inputId="scan-target"
+                  value={target?.column.uuid ?? null}
+                  options={targets.map((f) => ({
+                    label: f.label,
+                    value: f.column.uuid,
+                  }))}
+                  onChange={(e) => setTargetUuid(e.value)}
+                  className="w-full"
+                />
+              ) : target ? (
+                <span id="scan-target" className="font-semibold">
+                  {target.label}
+                </span>
+              ) : (
+                <p className="field-hint">
+                  This form has no barcode field a scan could fill.
+                </p>
+              )}
+            </div>
+          )}
           <p className="field-hint">
-            Set what every record in this batch shares — the event, say. Leave the
-            rest blank: each QR code fills those, and overrides anything set here
-            that it also carries.
+            {barcode
+              ? "Set what every record in this batch shares — the event, say. Each barcode fills the field above; anything left blank here stays blank."
+              : "Set what every record in this batch shares — the event, say. Leave the rest blank: each QR code fills those, and overrides anything set here that it also carries."}
           </p>
           {fields.length === 0 && (
             <p className="field-hint">Add a column first.</p>
           )}
           <RecordFields
             tableUuid={tableUuid}
-            fields={fields}
+            fields={presetFields}
             columns={columns}
             values={presets}
             onChange={onPresetsChange}
@@ -235,13 +300,15 @@ export function QrSubmitSession({
     );
   }
 
+  const filling = target ? `, filling ${target.label}` : "";
+
   return (
     <QrScanDialog
       header="Scan to submit"
       hint={
         presetNotes.length > 0
-          ? `Every code adds a record. On all of them — ${presetNotes.join(" · ")}.`
-          : "Every code adds a record. The scanner stays open until you are done."
+          ? `Every code adds a record${filling}. On all of them — ${presetNotes.join(" · ")}.`
+          : `Every code adds a record${filling}. The scanner stays open until you are done.`
       }
       busy={busy}
       error={error}
@@ -249,6 +316,7 @@ export function QrSubmitSession({
       onHide={finish}
       continuous
       closeLabel={added > 0 ? "Done" : "Cancel"}
+      formats={barcode && target ? scanFormatsFor(target.column) : ["qr"]}
     >
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between">

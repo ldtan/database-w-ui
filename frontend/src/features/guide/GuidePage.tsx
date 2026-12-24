@@ -1335,7 +1335,7 @@ export function GuidePage({ standalone = false }: { standalone?: boolean }) {
         </Callout>
       </Section>
 
-      <Section id="qr" title="QR codes: scan records in, print badges out">
+      <Section id="qr" title="QR codes and barcodes: scan records in, print badges out">
         <p>
           If your information already lives in a QR code, you can add a record by
           scanning it instead of typing.
@@ -1350,8 +1350,9 @@ export function GuidePage({ standalone = false }: { standalone?: boolean }) {
             records as they are scanned.
           </li>
           <li>
-            Point your camera at the code. No camera? Click <Ui>Scan an image</Ui> and
-            pick a saved picture of the code instead.
+            Point your camera at the code. No camera? Use a handheld scanner, type
+            the code into the box under the camera and press Enter, or click{" "}
+            <Ui>Scan an image</Ui> and pick a saved picture of the code instead.
           </li>
         </ol>
         <Figure name="qr-menu" />
@@ -1409,7 +1410,35 @@ export function GuidePage({ standalone = false }: { standalone?: boolean }) {
           </li>
         </ul>
 
-<h3 className="font-semibold pt-1">Making the badges in the first place</h3>
+        <h3 className="font-semibold pt-1">Scanning barcodes</h3>
+        <p>
+          A table with a <strong>Barcode</strong> column gets two more entries in the
+          same menu: <Ui>Fill using barcode</Ui> and <Ui>Submit using barcode</Ui>.
+          They work just like the QR ones, with one difference: a barcode holds a
+          single code, not a set of fields, so you say which field it goes into.
+        </p>
+        <ul className="flex flex-col gap-1">
+          <li>
+            <Ui>Submit using barcode</Ui> asks for the shared values first, as above,
+            plus <Ui>Scans fill</Ui> — the barcode field each scan goes into, if the
+            table has more than one. Then every scan saves a record with that code in
+            it.
+          </li>
+          <li>
+            <strong>Handheld scanners work too.</strong> A USB or Bluetooth barcode
+            scanner types the code and presses Enter, and the box under the camera is
+            ready for it as soon as the scanner opens — no clicking first. At a front
+            desk that is usually quicker and more reliable than a camera.
+          </li>
+          <li>
+            If the barcode field is <strong>Unique</strong>, scanning a code that is
+            already in the table is refused and shown in the list of recent scans. For
+            a log where the same badge turns up every day, untick Unique on that
+            column.
+          </li>
+        </ul>
+
+        <h3 className="font-semibold pt-1">Making the badges in the first place</h3>
         <p>
           The codes above have to come from somewhere, and that somewhere can be this
           app. Any record can be turned into a QR code, and a whole batch can be printed
