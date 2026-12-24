@@ -234,7 +234,7 @@ Common `config` keys (all optional unless noted):
 | `number`      | `number`                                   | `min?`, `max?`, `precision?`, `integer_only?`, `number_format?` (`plain`/`currency`/`percent`) |
 | `checkbox`    | `boolean`                                  | — |
 | `choice`      | option label (or `[label, …]` if multi)    | `choices?` (shorthand) **or** `options: [label, …]`; `multiple?`; `allow_other?` |
-| `lookup`      | target row `uuid` (or `[uuid, …]` if multi)| `target_table_uuid`, `multiple?`, `display_column_uuid?`, `parent_column_uuid?` + `target_filter_column_uuid?` (nested lookup, set together), `option_filters?` (a `FilterGroup` over the target's columns), `allow_create?` |
+| `lookup`      | target row `uuid` (or `[uuid, …]` if multi)| `target_table_uuid`, `multiple?`, `display_column_uuid?`, `match_column_uuid?` (a target barcode/text column a non-uuid value is matched against *before* the label — how a scanned badge finds its student), `parent_column_uuid?` + `target_filter_column_uuid?` (nested lookup, set together), `option_filters?` (a `FilterGroup` over the target's columns), `allow_create?` |
 | `link`        | URL `string`                               | `allowed_schemes?` (default `["http", "https"]`), `label?`, `max_length?` |
 | `email`       | address `string`, trimmed and lowercased   | `max_length?` |
 | `phone`       | E.164 `string` (`+639171234567`)           | `default_region?` (ISO-3166 alpha-2), `allowed_regions?`, `display_format?` (`e164`/`national`/`international`) |

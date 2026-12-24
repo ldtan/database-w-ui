@@ -1436,6 +1436,14 @@ export function GuidePage({ standalone = false }: { standalone?: boolean }) {
             a log where the same badge turns up every day, untick Unique on that
             column.
           </li>
+          <li>
+            <strong>Scanning into a linked column.</strong> For attendance, the badge
+            belongs to a student in another table, and the Attendance record should
+            point at that student. Open the Attendance table’s lookup column and set{" "}
+            <Ui>Match scans on</Ui> to the students’ barcode column. Scanning a badge
+            then finds the student by their code, and the cell shows their name as
+            usual. Importing a file of codes into that column works the same way.
+          </li>
         </ul>
 
         <h3 className="font-semibold pt-1">Making the badges in the first place</h3>

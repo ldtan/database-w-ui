@@ -164,6 +164,22 @@ describe("barcode scans", () => {
     expect(targets.map((f) => f.column.name)).toEqual(["code"]);
   });
 
+  it("offers a lookup only when it matches scans on a target column", () => {
+    const targets = barcodeTargets([
+      field("school", { type: "lookup" }),
+      field("student", { type: "lookup", config: { match_column_uuid: "badge" } }),
+    ]);
+    expect(targets.map((f) => f.column.name)).toEqual(["student"]);
+  });
+
+  it("listens for every 1D format when filling a lookup", () => {
+    const student = field("student", {
+      type: "lookup",
+      config: { match_column_uuid: "badge" },
+    });
+    expect(scanFormatsFor(student.column)).toEqual(["code128", "ean13", "upca"]);
+  });
+
   it("listens for the target column's own format", () => {
     expect(scanFormatsFor(field("c", { type: "barcode" }).column)).toEqual(["code128"]);
     expect(
