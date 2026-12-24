@@ -5,6 +5,7 @@ import { DataTable, type DataTableSortEvent } from "primereact/datatable";
 import { Column as DataColumn } from "primereact/column";
 import { Button } from "primereact/button";
 import { Menu } from "primereact/menu";
+import { Dropdown } from "primereact/dropdown";
 import { SplitButton } from "primereact/splitbutton";
 import { Message } from "primereact/message";
 import { ConfirmDialog, confirmDialog } from "primereact/confirmdialog";
@@ -39,7 +40,14 @@ import { RecordFormDialog } from "../records/RecordFormDialog";
 import { RecordViewDialog } from "../records/RecordViewDialog";
 import { ArchiveHint, isWholeTableScope } from "../records/ArchiveHint";
 import { BinnedRecordsDialog } from "../records/BinnedRecordsDialog";
-import { fillFromQr, parseQrPayload } from "../records/qrFill";
+import {
+  barcodePayload,
+  barcodeTargets,
+  fillFromQr,
+  parseQrPayload,
+  scanFormatsFor,
+  type ScanSource,
+} from "../records/qrFill";
 import {
   cellEditKinds,
   cellPatch,
@@ -173,8 +181,15 @@ export function TableDetailPage() {
   // The record the read-only detail dialog is showing, if any.
   const [viewItem, setViewItem] = useState<TableRecord | null>(null);
   const [selection, setSelection] = useState<TableRecord[]>([]);
-  // Which QR flow is running, if any: fill the form, or submit it outright.
-  const [qrMode, setQrMode] = useState<"fill" | "submit" | null>(null);
+  // Which scanning flow is running, if any: what is being read (a QR code or a
+  // barcode), and what happens with it (fill the form, or submit it outright).
+  const [scanMode, setScanMode] = useState<{
+    source: ScanSource;
+    mode: "fill" | "submit";
+  } | null>(null);
+  // The field a "Fill using barcode" scan goes into, when the form has more than
+  // one barcode field to choose from. Null means the first.
+  const [fillTargetUuid, setFillTargetUuid] = useState<string | null>(null);
   const [qrBusy, setQrBusy] = useState(false);
   const [qrError, setQrError] = useState<string | null>(null);
   // What a submitting session sets on every scan. Held here rather than inside the
@@ -836,6 +851,13 @@ export function TableDetailPage() {
     [cols, createForm],
   );
   const createKinds = useMemo(() => cellEditKinds(createFields), [createFields]);
+  // The fields a barcode can fill. No barcode field on the create form means no
+  // barcode entries in the Add record menu: a scan would have nowhere to go.
+  const scanTargets = useMemo(() => barcodeTargets(createFields), [createFields]);
+  const fillTarget =
+    scanTargets.find((f) => f.column.uuid === fillTargetUuid) ??
+    scanTargets[0] ??
+    null;
 
   /** The draft as the API takes it: create semantics, so an untouched cell is
    *  omitted rather than nulled and the column's default still applies. The values
@@ -964,9 +986,9 @@ export function TableDetailPage() {
     setInlineEdit((on) => !on);
   }
 
-  function openQr(mode: "fill" | "submit") {
+  function openScan(source: ScanSource, mode: "fill" | "submit") {
     setQrError(null);
-    setQrMode(mode);
+    setScanMode({ source, mode });
   }
 
   /**
@@ -979,11 +1001,22 @@ export function TableDetailPage() {
   async function handleQrScan(text: string) {
     setQrBusy(true);
     setQrError(null);
+    const barcode = scanMode?.source === "barcode";
+    const noun = barcode ? "barcode" : "QR code";
     try {
-      const payload = parseQrPayload(text);
+      let payload: Record<string, unknown>;
+      if (barcode) {
+        if (!fillTarget) {
+          setQrError("This table has no barcode field to fill.");
+          return;
+        }
+        payload = barcodePayload(text, fillTarget.column);
+      } else {
+        payload = parseQrPayload(text);
+      }
       const fill = await fillFromQr(tableUuid, createFields, payload);
       if (fill.filled.length === 0 && fill.issues.length === 0) {
-        setQrError("This QR code has no fields for this table.");
+        setQrError(`This ${noun} has no fields for this table.`);
         return;
       }
       setRecordDialog({
@@ -992,11 +1025,9 @@ export function TableDetailPage() {
         prefill: fill.values,
         notes: fill.issues.map((issue) => `${issue.key}: ${issue.message}`),
       });
-      setQrMode(null);
+      setScanMode(null);
     } catch (err) {
-      setQrError(
-        err instanceof Error ? err.message : "Could not read that QR code.",
-      );
+      setQrError(err instanceof Error ? err.message : `Could not read that ${noun}.`);
     } finally {
       setQrBusy(false);
     }
@@ -1292,13 +1323,30 @@ export function TableDetailPage() {
                   {
                     label: "Fill using QR code",
                     icon: "pi pi-qrcode",
-                    command: () => openQr("fill"),
+                    command: () => openScan("qr", "fill"),
                   },
                   {
                     label: "Submit using QR code",
                     icon: "pi pi-qrcode",
-                    command: () => openQr("submit"),
+                    command: () => openScan("qr", "submit"),
                   },
+                  // Only where a scan has somewhere to go. A QR code names its own
+                  // fields, so it is always offered; a barcode is one value and needs
+                  // a barcode field on the create form to put it in.
+                  ...(scanTargets.length > 0
+                    ? [
+                        {
+                          label: "Fill using barcode",
+                          icon: "pi pi-barcode",
+                          command: () => openScan("barcode", "fill"),
+                        },
+                        {
+                          label: "Submit using barcode",
+                          icon: "pi pi-barcode",
+                          command: () => openScan("barcode", "submit"),
+                        },
+                      ]
+                    : []),
                 ]}
               />
             )}
@@ -1956,24 +2004,59 @@ export function TableDetailPage() {
         onHide={() => setRecordDialog({ open: false, item: null })}
       />
       <Suspense fallback={null}>
-        {qrMode === "fill" && (
+        {scanMode?.mode === "fill" && scanMode.source === "qr" && (
           <QrScanDialog
             header="Fill using QR code"
             hint="The code's values fill the Add record form, where you can check them before adding the record."
             busy={qrBusy}
             error={qrError}
             onScan={handleQrScan}
-            onHide={() => setQrMode(null)}
+            onHide={() => setScanMode(null)}
           />
         )}
-        {qrMode === "submit" && (
+        {scanMode?.mode === "fill" && scanMode.source === "barcode" && (
+          <QrScanDialog
+            header="Fill using barcode"
+            hint={`The code fills ${fillTarget?.label ?? "the barcode field"} in the Add record form, where you can check it before adding the record.`}
+            busy={qrBusy}
+            error={qrError}
+            onScan={handleQrScan}
+            onHide={() => setScanMode(null)}
+            formats={fillTarget ? scanFormatsFor(fillTarget.column) : undefined}
+          >
+            {/* Asked before the scan rather than after, so the scanner can listen
+                for that field's own format. */}
+            {scanTargets.length > 1 && (
+              <div className="flex items-center gap-2">
+                <label htmlFor="fill-target" className="field-label">
+                  Fills
+                </label>
+                <Dropdown
+                  inputId="fill-target"
+                  value={fillTarget?.column.uuid ?? null}
+                  options={scanTargets.map((f) => ({
+                    label: f.label,
+                    value: f.column.uuid,
+                  }))}
+                  onChange={(e) => setFillTargetUuid(e.value)}
+                  className="flex-1"
+                />
+              </div>
+            )}
+          </QrScanDialog>
+        )}
+        {scanMode?.mode === "submit" && (
           <QrSubmitSession
             tableUuid={tableUuid}
             columns={cols}
             fields={createFields}
             presets={qrPresets}
             onPresetsChange={setQrPresets}
-            onHide={() => setQrMode(null)}
+            onHide={() => setScanMode(null)}
+            source={scanMode.source}
+            // Remounted per source: the target picker's state belongs to one kind
+            // of session, and switching QR -> barcode should start it fresh.
+            key={scanMode.source}
           />
         )}
         {qrItems.length > 0 && (

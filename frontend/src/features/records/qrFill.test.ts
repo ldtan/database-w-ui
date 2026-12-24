@@ -11,13 +11,23 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { fillFromQr, parseQrPayload } from "./qrFill";
+import {
+  barcodePayload,
+  barcodeTargets,
+  fillFromQr,
+  parseQrPayload,
+  scanFormatsFor,
+} from "./qrFill";
 import type { Column } from "../../lib/types";
 import type { ResolvedField } from "./recordValues";
 
 function field(
   name: string,
-  overrides: { enabled?: boolean; type?: Column["type"] } = {},
+  overrides: {
+    enabled?: boolean;
+    type?: Column["type"];
+    config?: Column["config"];
+  } = {},
 ): ResolvedField {
   return {
     column: {
@@ -26,7 +36,7 @@ function field(
       display_name: name,
       type: overrides.type ?? "text",
       position: 0,
-      config: {},
+      config: overrides.config ?? {},
     } as Column,
     enabled: overrides.enabled ?? true,
     label: name,
@@ -128,5 +138,38 @@ describe("fillFromQr", () => {
         { key: "nickanme", message: "there is no such field on this form" },
       ]);
     });
+  });
+});
+
+describe("barcode scans", () => {
+  it("never reads a barcode as JSON — an all-digit EAN is valid JSON", async () => {
+    const code = field("code", { type: "barcode" });
+    const payload = barcodePayload(" 4006381333931 ", code.column);
+    expect(payload).toEqual({ "uuid-code": "4006381333931" });
+    const fill = await fillFromQr("t", [code], payload);
+    expect(fill.values).toEqual({ "uuid-code": "4006381333931" });
+    expect(fill.issues).toEqual([]);
+  });
+
+  it("refuses an empty scan", () => {
+    expect(() => barcodePayload("   ", field("code").column)).toThrow(/empty/);
+  });
+
+  it("offers only the form's enabled barcode fields as targets", () => {
+    const targets = barcodeTargets([
+      field("name"),
+      field("code", { type: "barcode" }),
+      field("locked", { type: "barcode", enabled: false }),
+    ]);
+    expect(targets.map((f) => f.column.name)).toEqual(["code"]);
+  });
+
+  it("listens for the target column's own format", () => {
+    expect(scanFormatsFor(field("c", { type: "barcode" }).column)).toEqual(["code128"]);
+    expect(
+      scanFormatsFor(
+        field("c", { type: "barcode", config: { barcode_format: "upca" } }).column,
+      ),
+    ).toEqual(["upca"]);
   });
 });

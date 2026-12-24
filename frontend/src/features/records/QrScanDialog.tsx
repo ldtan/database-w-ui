@@ -2,10 +2,12 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from "html5-qrcode";
 import { Button } from "primereact/button";
 import { FileUpload, type FileUploadHandlerEvent } from "primereact/fileupload";
+import { InputText } from "primereact/inputtext";
 import { Message } from "primereact/message";
 import { ProgressSpinner } from "primereact/progressspinner";
 
 import { AppDialog } from "../../components/AppDialog";
+import type { ScanFormat } from "./qrFill";
 
 interface Props {
   header: string;
@@ -23,9 +25,24 @@ interface Props {
   children?: ReactNode;
   /** "Cancel" reads wrong once codes have already been accepted. */
   closeLabel?: string;
+  /** What the decoder listens for. QR alone by default; a barcode scan passes the
+   *  target column's symbology (see `scanFormatsFor`). */
+  formats?: ScanFormat[];
 }
 
 const REGION_ID = "qr-scan-region";
+
+const DECODER_FORMATS: Record<ScanFormat, Html5QrcodeSupportedFormats> = {
+  qr: Html5QrcodeSupportedFormats.QR_CODE,
+  code128: Html5QrcodeSupportedFormats.CODE_128,
+  ean13: Html5QrcodeSupportedFormats.EAN_13,
+  upca: Html5QrcodeSupportedFormats.UPC_A,
+};
+/** The viewfinder. A QR code is square; a 1D barcode is a wide strip, and a square
+ *  box makes whoever is holding it back off until the whole width fits — at which
+ *  point the bars are too thin to read. */
+const SQUARE_BOX = { width: 240, height: 240 };
+const STRIP_BOX = { width: 300, height: 120 };
 /**
  * How long the same code is ignored for in continuous mode.
  *
@@ -78,6 +95,7 @@ export function QrScanDialog({
   continuous = false,
   children,
   closeLabel,
+  formats = ["qr"],
 }: Props) {
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -109,6 +127,26 @@ export function QrScanDialog({
   continuousRef.current = continuous;
   const busyRef = useRef(busy);
   busyRef.current = busy;
+  // A strip of bars, not a square: see `STRIP_BOX`. Read through a ref because
+  // `startCamera` also runs from the file handler, long after the first render.
+  const linear = !formats.includes("qr");
+  const linearRef = useRef(linear);
+  linearRef.current = linear;
+  // The scanner is built with its formats, so a change of target column — EAN-13 to
+  // Code 128 — has to rebuild it. Keyed on a string so a fresh array literal on every
+  // render does not.
+  const formatsKey = formats.join(",");
+  const formatsRef = useRef(formats);
+  formatsRef.current = formats;
+
+  // The handheld scanner box. See the note on it in the JSX.
+  const [typed, setTyped] = useState("");
+  const typedInput = useRef<HTMLInputElement>(null);
+  // Codes typed while the parent was busy with the previous one. A camera's frames
+  // can be dropped — the code is still in view and arrives again a tenth of a
+  // second later — but a handheld scanner types each code exactly once, so one
+  // dropped while busy would be lost.
+  const typedQueue = useRef<string[]>([]);
 
   function accept(text: string) {
     // A code read while the parent is still submitting the last one would race it.
@@ -146,7 +184,7 @@ export function QrScanDialog({
     return scanner
       .start(
         { facingMode: "environment" },
-        { fps: 10, qrbox: { width: 240, height: 240 } },
+        { fps: 10, qrbox: linearRef.current ? STRIP_BOX : SQUARE_BOX },
         (text) => accept(text),
         // Fires for every frame without a code in it — that is not an error.
         () => {},
@@ -159,7 +197,11 @@ export function QrScanDialog({
     if (!region) return;
     handled.current = false;
     const scanner = new Html5Qrcode(region.id, {
-      formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
+      formatsToSupport: formatsRef.current.map((f) => DECODER_FORMATS[f]),
+      // The browser's own BarcodeDetector where there is one (Chrome on Android,
+      // chiefly). It reads 1D codes far more reliably than the bundled ZXing port,
+      // which stays the fallback everywhere else — Safari has no detector at all.
+      useBarCodeDetectorIfSupported: linearRef.current,
       verbose: false,
     });
     scannerRef.current = scanner;
@@ -182,7 +224,30 @@ export function QrScanDialog({
         }
       });
     };
+  }, [region, formatsKey]);
+
+  // Focus the handheld box as soon as the dialog is up, so a scanner gun works
+  // without anyone clicking first — the box is the one thing a gun can type into.
+  useEffect(() => {
+    if (region) typedInput.current?.focus();
   }, [region]);
+
+  // Feed a code that arrived while the parent was busy, now that it is not.
+  useEffect(() => {
+    if (busy) return;
+    const next = typedQueue.current.shift();
+    // `accept` reads everything through refs, so it is safe to call from here.
+    if (next !== undefined) accept(next);
+  }, [busy]);
+
+  function submitTyped() {
+    const code = typed.trim();
+    if (!code) return;
+    setTyped("");
+    if (busyRef.current) typedQueue.current.push(code);
+    else accept(code);
+    typedInput.current?.focus();
+  }
 
   // The parent rejected what we read (not JSON, wrong shape). The camera is still
   // running, so let the next code through — otherwise the first bad scan would
@@ -215,7 +280,11 @@ export function QrScanDialog({
       try {
         accept(await scanner.scanFile(file, false));
       } catch {
-        setFileError("No QR code was found in that image.");
+        setFileError(
+          linearRef.current
+            ? "No barcode was found in that image."
+            : "No QR code was found in that image.",
+        );
         await startCamera(scanner);
       }
     });
@@ -253,10 +322,44 @@ export function QrScanDialog({
         {cameraError && (
           <Message
             severity="warn"
-            text={`${cameraError} You can still choose an image of the code below.`}
+            text={`${cameraError} You can still type the code, use a handheld scanner, or choose an image of the code below.`}
           />
         )}
         {fileError && <Message severity="error" text={fileError} />}
+
+        {/* The other way a code arrives. A USB or Bluetooth barcode gun is a
+            keyboard: it types the code and presses Enter, so all it needs is a
+            focused box — and at a front desk it is the usual way, faster and far
+            more reliable than holding a badge up to a webcam. It also makes the
+            scanner usable on a desktop with no camera, and lets a person key in a
+            code a scanner will not read. Everything typed goes through the same
+            `accept` as a camera read: one shot or continuous, the same repeat
+            window, the same parent. */}
+        <form
+          className="flex items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submitTyped();
+          }}
+        >
+          <InputText
+            ref={typedInput}
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            placeholder="Scan or type a code, then Enter"
+            aria-label="Code from a handheld scanner or the keyboard"
+            className="flex-1 font-mono"
+            spellCheck={false}
+            autoComplete="off"
+            autoCapitalize="off"
+          />
+          <Button
+            type="submit"
+            icon="pi pi-arrow-right"
+            aria-label="Use this code"
+            disabled={!typed.trim()}
+          />
+        </form>
 
         {children}
 

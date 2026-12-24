@@ -325,7 +325,35 @@ code's text, handed to `qrFill`.
 decoder is ~110 kB gzipped, a quarter of the whole bundle, and most sessions never open
 the scanner. Import it that way, not directly — and note that `QrSubmitSession` renders it,
 so that must be lazy too or the decoder returns to the main bundle by the back door.
-`qrFill` is small and pure, and stays in the main bundle.
+`qrFill` is small and pure, and stays in the main bundle. That is also why the formats a
+scanner listens for travel as plain names (`ScanFormat` in `qrFill.ts`) and are mapped to
+html5-qrcode's enum only inside `QrScanDialog`: importing the enum from the page would
+import the decoder.
+
+### Adding a record from a barcode
+
+A table with a `barcode` column also gets **Fill using barcode** and **Submit using
+barcode**. They are the same two flows over the same dialog, and differ in exactly one
+place: what the scanned text *is*. A QR code carries a JSON object naming its fields; a
+barcode carries one bare value, so the person scanning picks the field it fills (a
+dropdown when the create form has more than one barcode field) and `barcodePayload` turns
+the text into `{<column uuid>: code}` for the unchanged `fillFromQr`. **A barcode never
+goes through `parseQrPayload`**: an all-digit EAN is valid JSON — a number — and would
+fail with a message about a JSON object nobody asked for.
+
+The scanner listens only for the target column's own symbology (`scanFormatsFor`), because
+a 1D decoder asked for every format misreads more often. It uses a wide strip rather than a
+square viewfinder, and the browser's native `BarcodeDetector` where there is one, which
+reads 1D codes far better than the bundled ZXing port.
+
+Both kinds of scan also take **keyboard input**: a box under the camera, focused when the
+dialog opens. A USB or Bluetooth scanner gun is a keyboard that types the code and presses
+Enter, so this is what makes one work — and at a front desk it is the usual way to scan,
+faster and more reliable than a webcam. It also gives a desktop with no camera a way in.
+Typed codes go through the same `accept` as camera reads (one-shot or continuous, same
+repeat window), except that a code typed while the previous one is still submitting is
+*queued* rather than dropped: a camera reports a code again a tenth of a second later, a
+scanner gun types it exactly once.
 
 ### Generating a code for a record
 
