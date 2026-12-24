@@ -212,14 +212,17 @@ async def purge(
         # should stop claiming otherwise. Global, not table-scoped: the column being
         # destroyed belongs to the *target* table, and the config naming it sits on the
         # referring one (the same reason `_clear_dependent_nesting` scans globally).
-        await db.execute(
-            sa.text(
-                "UPDATE columns SET config = config - 'display_column_uuid' "
-                "WHERE deleted_at IS NULL "
-                "AND config ->> 'display_column_uuid' = :uuid"
-            ),
-            {"uuid": str(row.uuid)},
-        )
+        # `match_column_uuid` is the same kind of key — a column of the target,
+        # named from the referring lookup — and is tolerated and scrubbed the same way.
+        for key in ("display_column_uuid", "match_column_uuid"):
+            await db.execute(
+                sa.text(
+                    f"UPDATE columns SET config = config - '{key}' "
+                    "WHERE deleted_at IS NULL "
+                    f"AND config ->> '{key}' = :uuid"
+                ),
+                {"uuid": str(row.uuid)},
+            )
     await db.execute(sa.delete(model).where(model.id == row.id))
     await db.commit()
     return True

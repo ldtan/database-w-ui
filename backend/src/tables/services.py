@@ -924,6 +924,7 @@ class TableService:
             for field in (
                 "target_table_uuid",
                 "display_column_uuid",
+                "match_column_uuid",
                 "parent_column_uuid",
                 "target_filter_column_uuid",
                 "option_filters",

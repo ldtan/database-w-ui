@@ -17,6 +17,7 @@ from ..records.models import TableRecord
 from ..models import Table
 from .enums import (
     MULTIPLE_TYPES,
+    SCAN_MATCH_TYPES,
     COMPUTED_TYPES,
     FORMULA_REFERENCEABLE_TYPES,
     PRINCIPAL_TYPES,
@@ -210,6 +211,7 @@ class ColumnService:
         uuids: Optional[Sequence[UUID]] = None,
         limit: Optional[int] = None,
         parent_values: Optional[Sequence[UUID]] = None,
+        code: Optional[str] = None,
     ) -> list[dict]:
         """Rows of a lookup's target table, as ``{uuid, label}`` options.
 
@@ -234,7 +236,12 @@ class ColumnService:
         from src.permissions.enums import Action, ResourceType
         from src.permissions.services import PermissionService
 
-        from ..records.services import TableRecordService, display_column_key
+        from ..records.services import (
+            TableRecordService,
+            display_column_key,
+            match_code,
+            match_column,
+        )
 
         if column.type != ColumnType.lookup:
             raise ValidationError(f"Column '{column.name}' is not a lookup column")
@@ -346,7 +353,20 @@ class ColumnService:
                     await TableRecordService._columns_by_key(db, target.id),
                     user,
                 )
-        if q and q.strip() and key:
+        if code is not None and uuids is None:
+            # A scanned code: the row whose match column *is* this code, exactly —
+            # found by the code, shown by its label, so a picker filled by a badge
+            # scan shows the student's name. Normalised the way the match column
+            # stores codes. Everything above still applies, because a scan picks a
+            # row exactly as a search does: the per-record filter, the nesting, the
+            # saved option filter. No match column, or a code it could never hold,
+            # is no rows rather than an error — the caller falls back to `q`.
+            matcher = await match_column(db, target.id, config)
+            wanted = match_code(matcher, code) if matcher is not None else None
+            if wanted is None:
+                return []
+            stmt = stmt.where(TableRecord.data[str(matcher.uuid)].astext == wanted)
+        elif q and q.strip() and key:
             stmt = stmt.where(
                 TableRecord.deleted_at.is_(None),
                 TableRecord.archived_at.is_(None),
@@ -530,6 +550,30 @@ class ColumnService:
                     raise UnknownReferenceError(
                         "display_column_uuid does not reference a column of the "
                         "target table"
+                    )
+
+            match_uuid = data.get("match_column_uuid")
+            if match_uuid is not None:
+                match = (
+                    await db.execute(
+                        select(Column).where(
+                            Column.table_id == target_table_id,
+                            Column.uuid == coerce_uuid(match_uuid),
+                            Column.deleted_at.is_(None),
+                        )
+                    )
+                ).scalars().first()
+                if match is None:
+                    # Typically a retarget that kept the old table's match column;
+                    # the dialog clears it when the target changes.
+                    raise UnknownReferenceError(
+                        "match_column_uuid does not reference a column of the "
+                        "target table"
+                    )
+                if match.type not in SCAN_MATCH_TYPES:
+                    raise ValidationError(
+                        "A lookup can only match scans on a barcode or text column "
+                        f"of its target table; '{match.name}' is {match.type.value}"
                     )
 
             await cls._validate_option_filters(db, user, data, target_table_id)

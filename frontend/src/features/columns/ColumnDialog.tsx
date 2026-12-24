@@ -276,6 +276,9 @@ export function ColumnDialog({
   const [targetWorkspace, setTargetWorkspace] = useState<string | null>(null);
   const [targetTableUuid, setTargetTableUuid] = useState<string | null>(null);
   const [displayColumnUuid, setDisplayColumnUuid] = useState<string | null>(null);
+  // Which target column a scanned code is matched against — found by this, shown by
+  // the display column above. See `match_column_uuid` in the backend schema.
+  const [matchColumnUuid, setMatchColumnUuid] = useState<string | null>(null);
   // Nested lookup: the sibling lookup this one nests under, and the target-table
   // lookup column its filter matches on. Set and cleared together.
   const [parentColumnUuid, setParentColumnUuid] = useState<string | null>(null);
@@ -376,6 +379,7 @@ export function ColumnDialog({
       setTargetWorkspace(workspaceUuid);
       setTargetTableUuid(null);
       setDisplayColumnUuid(null);
+      setMatchColumnUuid(null);
       setParentColumnUuid(null);
       setTargetFilterColumnUuid(null);
       setMultiple(false);
@@ -418,6 +422,7 @@ export function ColumnDialog({
       setTargetWorkspace(workspaceUuid);
       setTargetTableUuid(null);
       setDisplayColumnUuid(null);
+      setMatchColumnUuid(null);
       setParentColumnUuid(null);
       setTargetFilterColumnUuid(null);
       setMultiple(false);
@@ -467,6 +472,7 @@ export function ColumnDialog({
     setTargetWorkspace(null);
     setTargetTableUuid((config.target_table_uuid as string) ?? null);
     setDisplayColumnUuid((config.display_column_uuid as string) ?? null);
+    setMatchColumnUuid((config.match_column_uuid as string) ?? null);
     setParentColumnUuid((config.parent_column_uuid as string) ?? null);
     setTargetFilterColumnUuid(
       (config.target_filter_column_uuid as string) ?? null,
@@ -597,6 +603,15 @@ export function ColumnDialog({
     retry: false,
   });
   const targetSchemaHidden = targetColumns.isError;
+  // The target columns a scan could be matched on: the ones whose cell *is* a code.
+  // Mirrors `SCAN_MATCH_TYPES`. The setting is only offered when the target has a
+  // barcode column (or one is already chosen), so an ordinary lookup at a table of
+  // names does not grow a control about scanning.
+  const matchCandidates = (targetColumns.data ?? []).filter(
+    (c) => c.type === "barcode" || c.type === "text",
+  );
+  const showMatchColumn =
+    !!matchColumnUuid || matchCandidates.some((c) => c.type === "barcode");
   // This table's own columns — for a formula, the columns it may reference; for a
   // lookup, the sibling lookups it could nest under.
   const ownColumns = useQuery({
@@ -774,6 +789,9 @@ export function ColumnDialog({
       if (type === "lookup") {
         config.target_table_uuid = targetTableUuid;
         config.display_column_uuid = displayColumnUuid;
+        // Always sent, like the display column: a PATCH merges, so clearing it has
+        // to be an explicit null.
+        config.match_column_uuid = matchColumnUuid;
         config.multiple = multiple;
         // Always sent, for the merge reason above: omitting it would leave a
         // stored `true` in place and keep offering a button the dialog now says
@@ -1171,6 +1189,7 @@ export function ColumnDialog({
                       // to the workspace being left; clear them so nothing dangles.
                       setTargetTableUuid(null);
                       setDisplayColumnUuid(null);
+                      setMatchColumnUuid(null);
                       setParentColumnUuid(null);
                       setTargetFilterColumnUuid(null);
                     }}
@@ -1197,6 +1216,7 @@ export function ColumnDialog({
                     onChange={(e) => {
                       setTargetTableUuid(e.value);
                       setDisplayColumnUuid(null); // columns differ per target table
+                      setMatchColumnUuid(null);
                       // A nesting pairing is specific to the old target table.
                       setParentColumnUuid(null);
                       setTargetFilterColumnUuid(null);
@@ -1226,6 +1246,27 @@ export function ColumnDialog({
                       }
                       showClear
                       filter
+                      className="w-full"
+                    />
+                  </Field>
+                )}
+                {targetTableUuid && !targetSchemaHidden && showMatchColumn && (
+                  <Field
+                    label="Match scans on"
+                    htmlFor="col-match"
+                    optional
+                    hint="When a barcode is scanned into this field — or a code is imported — find the row whose code this is. The cell still shows the column above."
+                  >
+                    <Dropdown
+                      inputId="col-match"
+                      value={matchColumnUuid}
+                      options={matchCandidates.map((c) => ({
+                        label: `${c.display_name} (${c.type})`,
+                        value: c.uuid,
+                      }))}
+                      onChange={(e) => setMatchColumnUuid(e.value ?? null)}
+                      placeholder="Don't match scans"
+                      showClear
                       className="w-full"
                     />
                   </Field>

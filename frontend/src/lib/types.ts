@@ -153,6 +153,9 @@ export interface ColumnConfig {
    *  rather than dropping the keys, so the server really does send `null` here. */
   target_table_uuid?: string | null;
   display_column_uuid?: string | null;
+  /** Lookup columns only. The target column a *scanned code* is matched against
+   *  (a barcode or text column) — found by this, shown by `display_column_uuid`. */
+  match_column_uuid?: string | null;
   /** Nested lookup: the sibling lookup whose value filters this one's options,
    *  and the target-table lookup column the filter matches on. Set together. */
   parent_column_uuid?: string | null;

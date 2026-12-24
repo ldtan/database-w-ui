@@ -105,6 +105,15 @@ class ColumnConfig(BaseModel):
     # which column of the target table to show as each row's label; defaults to
     # the target table's primary column when unset
     display_column_uuid: Optional[UUID] = None
+    # Which column of the target table a *scanned code* is matched against — a
+    # barcode or text column (`SCAN_MATCH_TYPES`). Separate from the display column
+    # on purpose: the attendance case scans a student's badge and wants the cell to
+    # show the student's *name*, so the column a row is found by and the column it
+    # is shown by are different columns. Any write that names a row by something
+    # other than its uuid tries this first and falls back to the label, so an import
+    # of codes works too. Checked on read like `display_column_uuid`: a binned match
+    # column is dormant, not dangling, and matching falls back to the label.
+    match_column_uuid: Optional[UUID] = None
     # nested lookup: this column's options are constrained by what a sibling
     # lookup (the "parent") holds. `parent_column_uuid` names that sibling on the
     # same table; `target_filter_column_uuid` names the lookup column *on this

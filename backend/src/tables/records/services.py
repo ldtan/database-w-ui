@@ -21,6 +21,7 @@ from ..columns.enums import (
     COMPUTED_TYPES,
     PRINCIPAL_TYPES,
     REFERENCE_TYPES,
+    SCAN_MATCH_TYPES,
     ColumnType,
 )
 from ..columns.chain import ChainStep, apply_formulas, build_chain
@@ -127,6 +128,46 @@ async def display_column_key(
         .limit(1)
     )
     return str(first) if first is not None else None
+
+
+async def match_column(
+    db: AsyncSession, target_table_id: int, config: dict
+) -> Optional[Column]:
+    """The target-table column a lookup matches scanned codes against, or None.
+
+    Read-time checked, for `display_column_key`'s reasons: a binned match column is
+    dormant rather than dangling, so restoring it restores matching, and nothing has
+    to be scrubbed while it can still come back. A column that has stopped being a
+    matchable type is treated as absent rather than trusted.
+    """
+    explicit = config.get("match_column_uuid")
+    if not explicit:
+        return None
+    return await db.scalar(
+        select(Column).where(
+            Column.uuid == coerce_uuid(explicit),
+            Column.table_id == target_table_id,
+            Column.type.in_(SCAN_MATCH_TYPES),
+            in_shape(),
+        )
+    )
+
+
+def match_code(column: Column, raw: str) -> Optional[str]:
+    """A scanned value in the form `column` stores it, or None if it cannot be one.
+
+    A barcode column stores canonical codes, so the scan is normalised the same way
+    before it is compared — which is what lets a UPC read as 13 digits, or an EAN
+    typed with its dashes, find the row. A value the column could never hold matches
+    nothing rather than raising: it may still be a perfectly good *label*.
+    """
+    if column.type == ColumnType.barcode:
+        try:
+            return normalize_barcode(column.config or {}, column.name, raw)
+        except ValidationError:
+            return None
+    code = raw.strip()
+    return code or None
 
 
 def _as_set(value) -> set:
@@ -1922,6 +1963,45 @@ class TableRecordService:
         uuids = [uuid for _, uuid in parsed if uuid is not None]
         labels = [raw for raw, uuid in parsed if uuid is None]
 
+        # A value that is not a uuid is tried as a *code* first, when the column
+        # matches scans on a target column (`match_column_uuid`), and as a label
+        # only if no row holds it as a code. Code first because the match column is
+        # the one somebody configured for exactly this — a badge scanned into an
+        # attendance log — while the label is a fallback that keeps every other
+        # write working as it always has. One grouped query for the cell, like the
+        # label query below, and live rows only for the same reason.
+        by_code: dict[str, tuple[str, int]] = {}
+        code_of: dict[str, str] = {}
+        matcher = (
+            await cls._lookup_match_column(db, target_table_id, config)
+            if labels
+            else None
+        )
+        if matcher is not None:
+            for raw in labels:
+                code = match_code(matcher, raw)
+                if code is not None:
+                    code_of[raw] = code
+        if code_of:
+            code_col = TableRecord.data[str(matcher.uuid)].astext
+            rows = await db.execute(
+                select(
+                    code_col,
+                    func.min(sa.cast(TableRecord.uuid, sa.Text)),
+                    func.count(),
+                )
+                .where(
+                    TableRecord.table_id == target_table_id,
+                    TableRecord.deleted_at.is_(None),
+                    TableRecord.archived_at.is_(None),
+                    code_col.in_(set(code_of.values())),
+                )
+                .group_by(code_col)
+            )
+            by_code = {code: (row_uuid, count) for code, row_uuid, count in rows.all()}
+        # Only what no code claimed still needs a label.
+        labels = [raw for raw in labels if code_of.get(raw) not in by_code]
+
         # Two queries for the whole cell — one for the uuids, one for the labels —
         # rather than one per value. Import calls this per row, so per-value queries
         # turn a bulk import into thousands of sequential round-trips.
@@ -1980,6 +2060,21 @@ class TableRecordService:
                         f"Lookup column '{column.name}' references an unknown row: {raw}"
                     )
                 resolved.append(str(uuid))
+                continue
+
+            by_match = by_code.get(code_of.get(raw, ""))
+            if by_match is not None:
+                row_uuid, count = by_match
+                if count > 1:
+                    # The match column is not unique on the target. Same refusal as
+                    # an ambiguous label, worded for a code: guessing which badge
+                    # was meant would put the attendance on somebody else.
+                    raise ValidationError(
+                        f"Lookup column '{column.name}': '{raw}' matches more than "
+                        f"one row's {matcher.display_name}; make that column unique "
+                        f"or use the row uuid instead"
+                    )
+                resolved.append(row_uuid)
                 continue
 
             match = by_label.get(raw)
@@ -2079,6 +2174,18 @@ class TableRecordService:
                 f"target table has no column to match a label against"
             )
         return key
+
+    @classmethod
+    async def _lookup_match_column(
+        cls, db: AsyncSession, target_table_id: int, config: dict
+    ) -> Optional[Column]:
+        """`match_column`, cached per request like the display key — an import asks
+        it once per row, and the answer cannot change within one request."""
+        cache = db.info.setdefault("lookup_match_columns", {})
+        cache_key = (target_table_id, str(config.get("match_column_uuid")))
+        if cache_key not in cache:
+            cache[cache_key] = await match_column(db, target_table_id, config)
+        return cache[cache_key]
 
     @staticmethod
     def _type_error(column: Column, expected: str) -> None:

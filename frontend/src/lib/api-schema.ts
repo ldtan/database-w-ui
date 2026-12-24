@@ -2169,6 +2169,8 @@ export interface components {
             target_table_uuid?: string | null;
             /** Display Column Uuid */
             display_column_uuid?: string | null;
+            /** Match Column Uuid */
+            match_column_uuid?: string | null;
             /** Parent Column Uuid */
             parent_column_uuid?: string | null;
             /** Target Filter Column Uuid */
@@ -5058,6 +5060,8 @@ export interface operations {
                 limit?: number | null;
                 /** @description On a nested lookup, offer only rows whose filter cell matches any of these parent-row uuids; ignored on other columns */
                 parent_value?: string[] | null;
+                /** @description A scanned code: the row whose match column (`match_column_uuid`) holds exactly this, normalised the way that column stores it. Takes the place of `q`; no rows when the column has no match column */
+                code?: string | null;
             };
             header?: never;
             path: {

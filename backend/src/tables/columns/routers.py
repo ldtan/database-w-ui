@@ -195,6 +195,15 @@ async def lookup_options(
             "any of these parent-row uuids; ignored on other columns"
         ),
     ),
+    code: Optional[str] = Query(
+        None,
+        max_length=200,
+        description=(
+            "A scanned code: the row whose match column (`match_column_uuid`) holds "
+            "exactly this, normalised the way that column stores it. Takes the place "
+            "of `q`; no rows when the column has no match column"
+        ),
+    ),
     table: Table = Depends(get_table_or_404),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -218,6 +227,7 @@ async def lookup_options(
             uuids=row_uuid,
             limit=limit,
             parent_values=parent_value,
+            code=code,
         )
     except ValidationError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc

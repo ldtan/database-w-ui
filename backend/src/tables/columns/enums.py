@@ -66,6 +66,11 @@ NUMERIC_TYPES = frozenset({
     ColumnType.rating,
     ColumnType.duration,
 })
+# What a lookup may match a *scanned code* against on its target table
+# (`config.match_column_uuid`): the types whose cell is the code itself, as a scanner
+# reads it off a label. A barcode column is the point; a text column is there for the
+# tables whose IDs predate the barcode type and were never converted.
+SCAN_MATCH_TYPES = frozenset({ColumnType.barcode, ColumnType.text})
 # What a formula in a `calculated` column may name. Every one of these stores a
 # self-contained scalar a row expression can already read: a number, text, a choice
 # *label* (a cell is the label itself — see `resolve_choice_options`), an ISO-8601

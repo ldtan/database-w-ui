@@ -46,7 +46,10 @@ export type ScanFormat = "qr" | "code128" | "ean13" | "upca";
 export type ScanSource = "qr" | "barcode";
 
 /**
- * The fields a barcode scan may fill: the create form's *enabled* barcode columns.
+ * The fields a barcode scan may fill: the create form's *enabled* barcode columns,
+ * and its lookups that match scans on a column of their target
+ * (`config.match_column_uuid`) — the attendance case, where a student's badge is
+ * scanned into a `student` lookup and the cell shows their name.
  *
  * A barcode carries one value and nothing to say which field it belongs to, so the
  * person scanning picks the field — and these are the ones worth offering. A field
@@ -54,7 +57,12 @@ export type ScanSource = "qr" | "barcode";
  * is another way to fill the form, not a way around it.
  */
 export function barcodeTargets(fields: ResolvedField[]): ResolvedField[] {
-  return fields.filter((f) => f.enabled && f.column.type === "barcode");
+  return fields.filter(
+    (f) =>
+      f.enabled &&
+      (f.column.type === "barcode" ||
+        (f.column.type === "lookup" && !!f.column.config.match_column_uuid)),
+  );
 }
 
 /** The formats to listen for when a scan fills `column`. Narrowed to the column's
@@ -167,6 +175,22 @@ async function toReference(
     return raw;
   }
   const term = raw.trim();
+  if (column.type === "lookup" && column.config.match_column_uuid) {
+    // A lookup that matches scans on a target column: ask for the row whose code
+    // this is, first. The server normalises the code the way that column stores it
+    // and answers with the row's *label*, so the picker shows the student's name
+    // rather than the badge number it was found by. No single match falls through
+    // to the label search below, which is what the server does on write too.
+    try {
+      const rows = await api.get<{ uuid: string; deleted?: boolean }[]>(
+        `/tables/${tableUuid}/columns/${column.uuid}/options?code=${encodeURIComponent(term)}`,
+      );
+      const live = rows.filter((r) => !r.deleted);
+      if (live.length === 1) return live[0].uuid;
+    } catch {
+      // Fall through to the label search, and from there to the raw value.
+    }
+  }
   try {
     const q = `q=${encodeURIComponent(term)}&limit=${SEARCH_LIMIT}`;
     let matches: string[];
