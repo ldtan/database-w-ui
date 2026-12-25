@@ -7,6 +7,7 @@ from ..helpers import (
     PUBLIC_KEY,
     create_access_token,
     create_refresh_token,
+    dummy_password_hash,
     get_password_hash_async,
     needs_rehash,
     revoke_refresh_token,
@@ -25,16 +26,32 @@ from ..users.services import UserService
 from .schemas import TokenResponse
 
 
+# One message for every refusal, so the reply never says which half was wrong.
+_INCORRECT = "Incorrect username, email or password"
+
+
 class TokenService:
     @staticmethod
     def public_key() -> str:
         return PUBLIC_KEY
 
     @staticmethod
-    async def authenticate(db: AsyncSession, username: str, password: str) -> User:
-        user = await UserService.get_by_username(db, username)
-        if user is None or not await verify_password_async(password, user.password):
-            raise InvalidCredentialsError("Incorrect username or password")
+    async def authenticate(db: AsyncSession, identifier: str, password: str) -> User:
+        """The account `identifier` names — a username or an email — if `password` fits.
+
+        Both failures raise the same error with the same message, and take the same
+        time: when nothing matched, the password is still checked, against a hash
+        nothing matches. See `dummy_password_hash` for why that is worth an argon2
+        check on every miss; the login throttle is what bounds that cost.
+        """
+        user = await UserService.get_by_login(db, identifier)
+        if user is None:
+            await verify_password_async(password, dummy_password_hash())
+            raise InvalidCredentialsError(_INCORRECT)
+        if not await verify_password_async(password, user.password):
+            raise InvalidCredentialsError(
+                _INCORRECT, aliases=(user.username, user.email)
+            )
         if not user.is_active:
             raise InactiveUserError("Inactive user")
 
@@ -70,11 +87,19 @@ class TokenService:
 
     @classmethod
     async def login(
-        cls, db: AsyncSession, username: str, password: str
-    ) -> TokenResponse:
-        user = await cls.authenticate(db, username, password)
+        cls, db: AsyncSession, identifier: str, password: str
+    ) -> tuple[TokenResponse, tuple[str, ...]]:
+        """Sign in, returning the tokens and every spelling of the account.
+
+        The spellings — username and email — are for the throttle, which clears all
+        of them on a success, since a failure under either was charged to both. The
+        token always carries the *username*, whichever one was typed.
+        """
+        user = await cls.authenticate(db, identifier, password)
         # Read the attributes before _issue commits and expires the instance.
-        return await cls._issue(db, user.id, user.uuid, user.username)
+        aliases = (user.username, user.email)
+        tokens = await cls._issue(db, user.id, user.uuid, user.username)
+        return tokens, aliases
 
     @classmethod
     async def refresh(cls, db: AsyncSession, refresh_token: str) -> TokenResponse:

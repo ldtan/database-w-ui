@@ -22,13 +22,20 @@ async def login_for_access_token(
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: AsyncSession = Depends(get_db),
 ):
+    """Sign in with a username **or an email**, and a password.
+
+    The form field is still called `username` whichever one is sent: the OAuth2
+    password grant names it that, and Swagger's Authorize button posts it under that
+    name. `TokenService.authenticate` tells the two apart by the `@`.
+    """
     ip = throttle.client_ip(request)
+    typed = form_data.username
 
     # Ahead of TokenService.login, not inside its failure path: verifying a
     # password costs an argon2 hash by design, so refusing to answer at all is
     # the point. Otherwise a throttled attacker still spends the instance's CPU
     # on every attempt they make.
-    wait = throttle.retry_after_seconds(form_data.username, ip)
+    wait = throttle.retry_after_seconds(typed, ip)
     if wait is not None:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -37,9 +44,11 @@ async def login_for_access_token(
         )
 
     try:
-        tokens = await TokenService.login(db, form_data.username, form_data.password)
+        tokens, aliases = await TokenService.login(db, typed, form_data.password)
     except InvalidCredentialsError as exc:
-        throttle.record_failure(form_data.username, ip)
+        # Charged to every name the account answers to, not just the one typed —
+        # otherwise username and email would be two budgets for one account.
+        throttle.record_failure((typed, *exc.aliases), ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=str(exc),
@@ -54,7 +63,7 @@ async def login_for_access_token(
             detail=str(exc),
         ) from exc
 
-    throttle.clear_failures(form_data.username)
+    throttle.clear_failures((typed, *aliases))
     return tokens
 
 

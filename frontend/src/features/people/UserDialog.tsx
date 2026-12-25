@@ -140,8 +140,14 @@ export function UserDialog({ visible, onHide, user, person, isSelf }: Props) {
   });
 
   const personIncomplete = hasPerson && (!firstName.trim() || !lastName.trim());
+  // Sign-in takes a username or an email and tells them apart by the `@`, so the
+  // server refuses one in a username. Only a *change* is refused: an account named
+  // before the rule keeps its name and can still be saved (UserService.update).
+  const usernameLooksLikeEmail =
+    username.includes("@") && username.trim() !== (user?.username ?? "");
   const canSave =
     !!username.trim() &&
+    !usernameLooksLikeEmail &&
     !!email.trim() &&
     (editing || !!password) &&
     (!isSelf || !password || !!currentPassword) &&
@@ -175,8 +181,16 @@ export function UserDialog({ visible, onHide, user, person, isSelf }: Props) {
             id="u-username"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
+            invalid={usernameLooksLikeEmail}
+            aria-describedby={usernameLooksLikeEmail ? "u-username-error" : undefined}
             autoFocus
           />
+          {usernameLooksLikeEmail && (
+            <small id="u-username-error" className="field-error">
+              A username can’t contain @ — people can sign in with their email
+              instead, so it would be mistaken for one.
+            </small>
+          )}
         </div>
         <div className="flex flex-col gap-1">
           <label htmlFor="u-email" className="text-sm font-medium">

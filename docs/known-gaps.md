@@ -378,7 +378,10 @@ restoring a group hands back every grant it held. Three things about it are unli
 - **Restore cannot 409.** `username`, `email` and a group's `name` are plain unique constraints
   rather than the partial (`WHERE deleted_at IS NULL`) indexes the rest of the schema uses, so a
   deleted principal keeps its name reserved and nothing can take it meanwhile. The cost is the
-  other side of that coin: a deleted account occupies its username and email forever.
+  other side of that coin: a deleted account occupies its username and email forever. An
+  email is also unique regardless of case (`uq_users_email_lower`), because sign-in looks it up
+  that way. That index covers the whole table as well, so a deleted account reserves every
+  capitalisation of its address.
 - **Permanent delete is asymmetrical, and for accounts it is usually blocked.** A group is only
   ever a principal, so nothing stands in the way. An account owns workspaces through a non-null
   foreign key, so `…/permanent` refuses with a 409 naming them — soft-deleted ones included,

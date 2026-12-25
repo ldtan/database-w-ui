@@ -23,6 +23,7 @@ from src.core.exceptions import (
     ConflictError,
     PermissionDeniedError,
     UnknownReferenceError,
+    ValidationError,
 )
 from src.infrastructure.database import get_db
 
@@ -199,6 +200,12 @@ async def update_user(
         )
     except ConflictError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except ValidationError as exc:
+        # A rename to a username with an `@` in it. Refused in the service rather
+        # than by the schema, so only a change is checked — see UserService.update.
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+        ) from exc
 
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")

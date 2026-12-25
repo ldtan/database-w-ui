@@ -25,7 +25,10 @@ import { useAuth } from "../../lib/auth";
 export function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
-  const [username, setUsername] = useState("");
+  // A username or an email: one box takes either, and the server tells them apart
+  // by the `@` (TokenService.authenticate). Sent as the form's `username` field,
+  // which is what the OAuth2 password grant calls it either way.
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -36,7 +39,7 @@ export function LoginPage() {
     setError(null);
     setLoading(true);
     try {
-      await login(username, password, remember);
+      await login(identifier, password, remember);
       navigate("/");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login failed");
@@ -64,12 +67,15 @@ export function LoginPage() {
           {error && <Message severity="error" text={error} />}
           <div className="flex flex-col gap-2">
             <label htmlFor="username" className="text-sm font-medium">
-              Username
+              Username or email
             </label>
+            {/* `autoComplete="username"` is the token for a sign-in identifier
+                whatever form it takes, email included; the id stays for the
+                selectors that already find this box by it. */}
             <InputText
               id="username"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
+              value={identifier}
+              onChange={(e) => setIdentifier(e.target.value)}
               autoComplete="username"
               autoFocus
             />

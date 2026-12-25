@@ -28,10 +28,13 @@ class Settings(BaseSettings):
     # caller typing the right password is never turned away, and a success
     # clears that username's tally.
     LOGIN_THROTTLE_WINDOW_MINUTES: int = 15
-    # Per username. This is the one that stops guessing at a named account, and
-    # the one that cannot be evaded, since the username is the thing being
-    # attacked. The cost of it is the classic lockout: someone can spend wrong
-    # passwords to keep a real person out for the length of the window.
+    # Per account — under every name it answers to, so its username and its email
+    # share one budget rather than getting one each (named before sign-in took
+    # emails; kept so existing deployments' settings still apply). This is the one
+    # that stops guessing at a named account, and the one that cannot be evaded,
+    # since the account is the thing being attacked. The cost of it is the classic
+    # lockout: someone can spend wrong passwords to keep a real person out for the
+    # length of the window.
     LOGIN_MAX_FAILURES_PER_USERNAME: int = 10
     # Per source address, to catch one host spraying across many usernames.
     # Best-effort, because the address is read from X-Forwarded-For: if the

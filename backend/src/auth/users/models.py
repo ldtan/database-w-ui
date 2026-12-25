@@ -65,6 +65,15 @@ class User(BaseModel):
     )
 
 
+# Email is unique regardless of case, on top of the exact-case `users_email_key`.
+# Sign-in looks an address up case-insensitively (UserService.get_by_email), and
+# without this `Bob@x.com` and `bob@x.com` could be two accounts, leaving that lookup
+# a coin toss between them. Over the whole table rather than `WHERE deleted_at IS
+# NULL`, matching the plain constraint beside it: a deleted account keeps its address
+# reserved, so a restore cannot collide (see bin.py).
+sa.Index("uq_users_email_lower", sa.func.lower(User.email), unique=True)
+
+
 # The virtual group every authenticated account implicitly belongs to. Seeded once
 # (see auth/seed.py), never given membership rows: the resolver injects it for every
 # user (see PermissionService._group_ids), so a grant to it means "everyone".

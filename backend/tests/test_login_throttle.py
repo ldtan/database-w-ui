@@ -98,6 +98,35 @@ async def test_signing_in_clears_the_username_tally(client, session_factory, lim
         assert (await _login(client, "fumbler", "wrong")).status_code == 401
 
 
+async def test_username_and_email_share_one_budget(client, session_factory, limits):
+    """Sign-in takes either name, so counting them apart would give every account
+    two budgets. A failure under one is charged to both."""
+    await _make_user(session_factory, "dual")
+
+    for i in range(settings.LOGIN_MAX_FAILURES_PER_USERNAME):
+        spelling = "dual" if i % 2 else "Dual@Example.com"
+        assert (await _login(client, spelling, "wrong")).status_code == 401
+
+    # Neither name has a fresh budget left, whichever one was used more.
+    assert (await _login(client, "dual", "wrong")).status_code == 429
+    assert (await _login(client, "dual@example.com", "wrong")).status_code == 429
+
+
+async def test_signing_in_by_email_clears_the_username_tally(
+    client, session_factory, limits
+):
+    await _make_user(session_factory, "mixed", password="rightpw123")
+
+    for _ in range(settings.LOGIN_MAX_FAILURES_PER_USERNAME - 1):
+        assert (await _login(client, "mixed", "wrong")).status_code == 401
+    assert (await _login(client, "mixed@example.com", "rightpw123")).status_code == 200
+
+    # The failures were made under the username; the success under the email still
+    # forgets them, so the full budget is back.
+    for _ in range(settings.LOGIN_MAX_FAILURES_PER_USERNAME):
+        assert (await _login(client, "mixed", "wrong")).status_code == 401
+
+
 async def test_spraying_across_usernames_is_caught_by_address(
     client, session_factory, limits
 ):

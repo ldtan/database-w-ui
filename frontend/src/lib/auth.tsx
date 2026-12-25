@@ -19,7 +19,7 @@ import type { ApiUser } from "./types";
 interface AuthContextValue {
   isAuthenticated: boolean;
   login: (
-    username: string,
+    identifier: string,
     password: string,
     remember?: boolean,
   ) => Promise<void>;
@@ -41,8 +41,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // without `logout` running at all: a refresh token that expires just drops the
   // tokens (see api.ts) and leaves the cache behind.
   const login = useCallback(
-    async (username: string, password: string, remember = true) => {
-      await apiLogin(username, password, remember);
+    async (identifier: string, password: string, remember = true) => {
+      await apiLogin(identifier, password, remember);
       queryClient.clear();
       setAuthenticated(true);
     },
