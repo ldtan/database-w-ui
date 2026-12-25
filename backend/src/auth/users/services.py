@@ -12,6 +12,7 @@ from src.core.exceptions import (
     ConflictError,
     PermissionDeniedError,
     UnknownReferenceError,
+    ValidationError,
 )
 from src.workspaces.services import WorkspaceService
 
@@ -28,6 +29,7 @@ from .schemas import (
     UserGroupUpdate,
     UserSettingsUpdate,
     UserUpdate,
+    reject_email_like_username,
 )
 
 
@@ -69,8 +71,34 @@ class UserService:
 
     @classmethod
     async def get_by_email(cls, db: AsyncSession, email: str) -> Optional[User]:
-        result = await db.execute(cls._select().where(User.email == email))
+        """Case-insensitive, unlike `get_by_username`.
+
+        Nobody types an address in the case it was stored in, and `EmailStr` only
+        lowercases the domain, so an exact match would turn `Jo.Doe@school.edu` away
+        from its own account. Safe to fold because `uq_users_email_lower` makes the
+        folded address unique: there is never a second row this could pick instead.
+        """
+        result = await db.execute(
+            cls._select().where(func.lower(User.email) == email.strip().lower())
+        )
         return result.scalars().first()
+
+    @classmethod
+    async def get_by_login(cls, db: AsyncSession, identifier: str) -> Optional[User]:
+        """The account a sign-in names, by username or by email.
+
+        An `@` is what tells them apart: a username may no longer contain one (see
+        `schemas.reject_email_like_username`) and an email always does. The username
+        fallback is for accounts created before that rule, which may still have one —
+        they keep signing in exactly as they did. The email is tried first so that
+        the rule going forward wins if such an account's username happens to equal
+        someone else's address.
+        """
+        if "@" in identifier:
+            user = await cls.get_by_email(db, identifier)
+            if user is not None:
+                return user
+        return await cls.get_by_username(db, identifier)
 
     @staticmethod
     def _apply_search(stmt, q: Optional[str], search_person_names: bool):
@@ -199,6 +227,16 @@ class UserService:
             ):
                 raise PermissionDeniedError("current_password is incorrect")
             user.password = await get_password_hash_async(password)
+
+        # Here rather than on UserUpdate, because only a *change* is refused. The
+        # People dialog sends the username back unchanged on every save, so a schema
+        # check would lock an account named before the rule out of editing anything.
+        new_username = data.get("username")
+        if new_username is not None and new_username != user.username:
+            try:
+                reject_email_like_username(new_username)
+            except ValueError as exc:
+                raise ValidationError(str(exc)) from exc
 
         if data.get("is_superuser") is False and user.is_superuser:
             await cls._guard_last_superuser(db, user)

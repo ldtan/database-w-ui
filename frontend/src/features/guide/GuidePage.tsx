@@ -455,10 +455,12 @@ export function GuidePage({ standalone = false }: { standalone?: boolean }) {
 
       <Section id="signing-in" title="Signing in">
         <p>
-          There is no public sign-up. An administrator creates your account and gives
-          you a <strong>username</strong> and <strong>password</strong>. On the
-          sign-in screen, type them in and click <Ui>Sign in</Ui>. That’s it — you
-          land on your home page.
+          There is no public sign-up. An administrator creates your account with a{" "}
+          <strong>username</strong>, an <strong>email</strong> and a{" "}
+          <strong>password</strong>. On the sign-in screen, type your username{" "}
+          <em>or</em> your email — either works, and an email can be typed in any
+          mix of capitals — then your password, and click <Ui>Sign in</Ui>. That’s
+          it — you land on your home page.
         </p>
         <Figure name="sign-in" />
         <p>
@@ -1916,7 +1918,9 @@ export function GuidePage({ standalone = false }: { standalone?: boolean }) {
           <li>
             Administrators can <Ui>Add user</Ui> (username, email, password), reset
             passwords, mark accounts active or inactive, and grant administrator
-            rights.
+            rights. People sign in with either their username or their email, so a
+            username can’t contain <code>@</code>, and no two accounts can share an
+            email, however it’s capitalised.
           </li>
           <li>
             Setting up a whole class or team? <Ui>Import users</Ui> takes a

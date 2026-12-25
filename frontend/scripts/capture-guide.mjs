@@ -321,7 +321,7 @@ const SHOTS = [
   {
     id: "sign-in",
     section: "signing-in",
-    alt: "The sign-in screen, with username and password boxes and a Sign in button.",
+    alt: "The sign-in screen, with a username-or-email box, a password box and a Sign in button.",
     caption: "The only page you see before signing in.",
     anonymous: true,
     async run(ctx) {

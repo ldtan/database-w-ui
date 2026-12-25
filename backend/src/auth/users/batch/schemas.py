@@ -5,6 +5,8 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from src.people.schemas import PersonCreate
 
+from ..schemas import reject_email_like_username
+
 # The spellings table import already accepts, so someone who has used that file format
 # does not have to learn a second one. See tables/transfer/services.py::_parse_cell.
 _TRUE = {"true", "1", "yes", "y"}
@@ -34,6 +36,11 @@ class BatchUserRow(BaseModel):
     person: Optional[PersonCreate] = None
 
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("username")
+    @classmethod
+    def _username_is_not_an_email(cls, value: str) -> str:
+        return reject_email_like_username(value)
 
     @field_validator("is_active", "is_superuser", mode="before")
     @classmethod

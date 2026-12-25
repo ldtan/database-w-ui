@@ -1,3 +1,4 @@
+import functools
 import hashlib
 
 from datetime import datetime, timedelta, timezone
@@ -67,6 +68,23 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 
 def get_password_hash(password: str) -> str:
     return ph.hash(password + settings.AUTH_SALT)
+
+
+@functools.cache
+def dummy_password_hash() -> str:
+    """A hash no password matches, for sign-ins that name no account.
+
+    Checking the password against this when nothing matched makes "no such account"
+    take as long as "wrong password". Otherwise the difference — an argon2 check, tens
+    of milliseconds — tells an anonymous caller whether an address has an account
+    here, and since sign-in takes emails that is personal data, not just a username.
+
+    Made by `get_password_hash`, so it carries `ph`'s current parameters and costs
+    exactly what a real check costs. Computed on first use rather than at import, so
+    starting the app (and every test process) does not pay for a hash it may never
+    need; the random input means it cannot be matched, not even by an empty string.
+    """
+    return get_password_hash(secrets.token_urlsafe(32))
 
 
 def needs_rehash(hashed_password: str) -> bool:

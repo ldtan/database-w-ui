@@ -196,9 +196,9 @@ All settings are read from `.env` (see `src/core/config.py`).
 | `DEBUG` | `false` | Debug mode. Also the switch for `/docs`, `/redoc` and `/openapi.json`, which are served only when it is true, and the flag `DISABLE_AUTH` must be paired with. |
 | `DISABLE_AUTH` | `false` | Dev-only: bypass auth and act as the first user. Requires `DEBUG=true` — the app refuses to start otherwise, because on a reachable URL it hands every route to anyone, as the superuser, with no token. |
 | `LOGIN_THROTTLE_WINDOW_MINUTES` | `15` | How long a failed sign-in is counted for. |
-| `LOGIN_MAX_FAILURES_PER_USERNAME` | `10` | Failed sign-ins per username per window before login answers `429`. A success clears the tally. |
+| `LOGIN_MAX_FAILURES_PER_USERNAME` | `10` | Failed sign-ins per account per window before login answers `429`, counted across its username and email together. A success clears the tally. |
 | `LOGIN_MAX_FAILURES_PER_IP` | `50` | The same per source address, to catch one host spraying across many usernames. `0` disables it — set that if a proxy in front of the API makes every user arrive as one address. Also the budget for `POST /auth/tokens/refresh` and `/revoke`, which are unauthenticated by construction and had no limit at all; they use a *separate* bucket, so a stale session retrying in a background tab cannot push an address towards a login lockout. |
-| `FIRST_SUPERUSER_USERNAME` | `admin` | Bootstrap user username. |
+| `FIRST_SUPERUSER_USERNAME` | `admin` | Bootstrap user username. Must not contain `@`: sign-in takes a username or an email and tells them apart by it. |
 | `FIRST_SUPERUSER_EMAIL` | `admin@example.com` | Bootstrap user email. |
 | `FIRST_SUPERUSER_PASSWORD` | `changeme` | Bootstrap user password. |
 | `PURGE_DELETED_AFTER_DAYS` | `30` | How long a deleted record is recoverable before the purge job may destroy it. A policy decision, not a tuning knob; `archived_at` is unaffected by it. |
@@ -218,7 +218,10 @@ All settings are read from `.env` (see `src/core/config.py`).
 ## API overview
 
 All routes are mounted under `API_PREFIX` (`/api`) and, except login, require a bearer
-token. Obtain one from `POST /api/auth/tokens/login`.
+token. Obtain one from `POST /api/auth/tokens/login`, a standard OAuth2 password form whose
+`username` field takes a username **or an email**. They are told apart by the `@`, which a
+username may not contain; an email matches in any case. The token names the account by its
+username either way.
 
 The API is public by design and protected by that token, not by its network position: the
 SPA runs in a browser, so anything it can call, any HTTP client can call. `ALLOWED_ORIGINS`
@@ -232,8 +235,10 @@ and `/openapi.json` join that table when `DEBUG` is true, which is a development
 not a deployment.
 
 Login is therefore the one route an attacker can reach, and it is rate-limited on failures —
-per username, and per source address — returning `429` with a `Retry-After` header once a
-budget is spent. See `src/auth/tokens/throttle.py` for the thresholds, the reasoning, and
+per account (its username and email share one budget), and per source address — returning
+`429` with a `Retry-After` header once a budget is spent. A name that matches no account is
+refused with the same message, and after the same argon2 check, as a wrong password, so the
+form cannot be used to learn whether an address is registered. See `src/auth/tokens/throttle.py` for the thresholds, the reasoning, and
 the single-instance assumption the counters rest on.
 
 | Area | Endpoints |

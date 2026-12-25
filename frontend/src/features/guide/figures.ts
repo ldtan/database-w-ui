@@ -16,7 +16,7 @@ export interface Figure {
 
 export const FIGURES: Record<string, Figure> = {
   "sign-in": {
-    alt: "The sign-in screen, with username and password boxes and a Sign in button.",
+    alt: "The sign-in screen, with a username-or-email box, a password box and a Sign in button.",
     caption: "The only page you see before signing in.",
   },
   "shell": {

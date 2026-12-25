@@ -769,6 +769,17 @@ so an existing password keeps verifying at the old, expensive cost forever. That
 — the cost only actually falls as people sign in. It also means the change is safe: nobody
 is locked out, because old hashes are still verifiable on their own terms.
 
+**A failed sign-in for an account that does not exist costs the same argon2 check now.**
+Sign-in takes an email as well as a username (2026-12-25), and an address is personal
+data in a way a username never was. Skipping the check when nothing matched made "no such
+account" answer one argon2 check sooner than "wrong password", and that gap answers
+"does this address have an account here?" for anyone who asks. So `authenticate` verifies
+against `dummy_password_hash()` instead, and every refusal costs the same ~44 ms. That puts
+argon2 on the one path that used to be free. The login throttle is what bounds it: the
+per-address bucket (`LOGIN_MAX_FAILURES_PER_IP`, 50 per 15 minutes) stops answering
+before the check runs, so a single address spraying names can spend at most ~2 s of CPU
+per window, the same ceiling that already applied to guesses at real accounts.
+
 ## What is still true after the fixes
 
 - **One instance, one worker.** The login throttle counters

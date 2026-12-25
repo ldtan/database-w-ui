@@ -19,7 +19,17 @@ class PermissionDeniedError(ServiceError):
 
 
 class InvalidCredentialsError(ServiceError):
-    """The username does not exist or the password does not match."""
+    """No account has that username or email, or the password does not match.
+
+    ``aliases`` names every spelling of the account when there *was* one — its
+    username and its email — so the login throttle can charge the failure to all of
+    them. Empty when nothing matched: there is no account to protect, only the string
+    that was typed.
+    """
+
+    def __init__(self, message: str, aliases: tuple[str, ...] = ()):
+        super().__init__(message)
+        self.aliases = aliases
 
 
 class InactiveUserError(ServiceError):

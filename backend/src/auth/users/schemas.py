@@ -132,6 +132,25 @@ class UserSettingsUpdate(BaseModel):
         return value
 
 
+def reject_email_like_username(value: str) -> str:
+    """A username may not contain `@`, so it can never be mistaken for an email.
+
+    Sign-in takes either, and tells them apart by the `@` (see
+    `UserService.get_by_login`). Without this rule one account could take another's
+    address as its username — anyone may rename themselves — and that person's
+    email sign-in would start checking their password against the wrong account.
+
+    Applied where a username is *chosen* (UserCreate, BatchUserRow, a rename in
+    UserService.update), never on UserBase: UserRead inherits from it, and an account
+    named before the rule would then fail to serialise and 500 every read of it.
+    """
+    if "@" in value:
+        raise ValueError(
+            "A username can't contain @; it would be mistaken for an email"
+        )
+    return value
+
+
 class UserBase(BaseModel):
     username: str
     email: EmailStr
@@ -140,6 +159,11 @@ class UserBase(BaseModel):
 
 class UserCreate(UserBase):
     password: str
+
+    @field_validator("username")
+    @classmethod
+    def _username_is_not_an_email(cls, value: str) -> str:
+        return reject_email_like_username(value)
 
 
 class UserUpdate(BaseModel):

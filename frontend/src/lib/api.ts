@@ -235,13 +235,16 @@ export const api = {
 
 // `remember` picks where the token pair is stored: true (default) keeps you signed
 // in across browser restarts, false confines the session to the current tab.
+//
+// `identifier` is a username or an email. It still goes out as the `username` field:
+// that is the OAuth2 password grant's name for it, whichever one it holds.
 export async function login(
-  username: string,
+  identifier: string,
   password: string,
   remember = true,
 ): Promise<void> {
   const form = new URLSearchParams();
-  form.set("username", username);
+  form.set("username", identifier);
   form.set("password", password);
   const res = await fetch("/api/auth/tokens/login", {
     method: "POST",

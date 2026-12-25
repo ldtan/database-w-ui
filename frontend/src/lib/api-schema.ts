@@ -30,7 +30,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Login For Access Token */
+        /**
+         * Login For Access Token
+         * @description Sign in with a username **or an email**, and a password.
+         *
+         *     The form field is still called `username` whichever one is sent: the OAuth2
+         *     password grant names it that, and Swagger's Authorize button posts it under that
+         *     name. `TokenService.authenticate` tells the two apart by the `@`.
+         */
         post: operations["login_for_access_token_api_auth_tokens_login_post"];
         delete?: never;
         options?: never;

@@ -9,6 +9,14 @@ deliberately expensive, on the single instance the free tier runs. The same
 missing limit is both the brute-force hole and the cheapest way to take the app
 down, which is why the check below runs *before* the password is verified.
 
+The per-name limit is per *account*, not per spelling. Sign-in takes a username or
+an email, so every account answers to two names, and counting them separately would
+give each account two budgets. A failure against a known account is therefore
+charged to every name it answers to (`InvalidCredentialsError.aliases`), and a
+success clears them all. The admission check still looks only at the name typed, so
+it runs before any lookup: the buckets for the other names were filled at the same
+moment. A name that matches no account is charged to itself alone.
+
 The counters live in this process, not in the database or in Redis. That is
 exact on the current deployment, which runs exactly one instance, and becomes
 per-instance — so N times looser — the moment the service is scaled. It belongs
@@ -20,6 +28,7 @@ makes each one atomic with respect to the others — there is no await inside fo
 another request to interleave at — so the shared dict needs no lock.
 """
 from collections import deque
+from collections.abc import Iterable
 from math import ceil
 from time import monotonic
 
@@ -42,11 +51,14 @@ def _window_seconds() -> float:
     return settings.LOGIN_THROTTLE_WINDOW_MINUTES * 60
 
 
-def _user_key(username: str) -> tuple[str, str]:
+def _user_key(name: str) -> tuple[str, str]:
     # Case-folded so that alternating capitals cannot buy a fresh budget per
     # spelling. This only ever makes the limit stricter, so it holds whether or
-    # not the account lookup itself is case-sensitive.
-    return ("user", username.strip().lower())
+    # not the account lookup itself is case-sensitive — the username lookup is,
+    # the email one is not. Usernames and emails share the namespace: an `@`
+    # keeps them apart, and where an old username has one anyway, a shared
+    # bucket only makes the limit stricter too.
+    return ("user", name.strip().lower())
 
 
 def _ip_key(ip: str) -> tuple[str, str]:
@@ -95,14 +107,18 @@ def _wait_for(key: tuple[str, str], limit: int, now: float) -> float | None:
     return bucket[0] + _window_seconds() - now
 
 
-def retry_after_seconds(username: str, ip: str) -> int | None:
-    """How long this attempt must wait, or None to let it through."""
+def retry_after_seconds(name: str, ip: str) -> int | None:
+    """How long this attempt must wait, or None to let it through.
+
+    `name` is what was typed, username or email. Its bucket alone is enough: a
+    failure against the account it names filled every one of its names' buckets.
+    """
     now = monotonic()
     waits = [
         wait
         for wait in (
             _wait_for(
-                _user_key(username), settings.LOGIN_MAX_FAILURES_PER_USERNAME, now
+                _user_key(name), settings.LOGIN_MAX_FAILURES_PER_USERNAME, now
             ),
             _wait_for(_ip_key(ip), settings.LOGIN_MAX_FAILURES_PER_IP, now),
         )
@@ -141,22 +157,38 @@ def record_refresh_failure(ip: str) -> None:
     _failures.setdefault(_refresh_key(ip), deque()).append(now)
 
 
-def record_failure(username: str, ip: str) -> None:
-    """Count one wrong password against both the username and the address."""
+def _user_keys(names: str | Iterable[str]) -> set[tuple[str, str]]:
+    # A bare string is one name. It is also an Iterable[str], so without this a
+    # caller passing "admin" would quietly charge "a", "d", "m"... and the name
+    # itself would never fill.
+    if isinstance(names, str):
+        names = (names,)
+    # A set, so a name given twice (typed, and again as the account's own alias) is
+    # counted once rather than spending two of its budget on one attempt.
+    return {_user_key(name) for name in names}
+
+
+def record_failure(names: str | Iterable[str], ip: str) -> None:
+    """Count one wrong password against each name and once against the address.
+
+    `names` is the name typed plus, when it matched an account, every other name
+    that account answers to — see the module docstring.
+    """
     now = monotonic()
     _sweep(now)
-    for key in (_user_key(username), _ip_key(ip)):
+    for key in (*_user_keys(names), _ip_key(ip)):
         _failures.setdefault(key, deque()).append(now)
 
 
-def clear_failures(username: str) -> None:
-    """Forget a username's failures after it is signed in successfully.
+def clear_failures(names: str | Iterable[str]) -> None:
+    """Forget an account's failures, under every name, once it signs in.
 
     The address bucket is deliberately left alone. Clearing it too would make a
     single valid account of no value a reset button, to be pressed between runs
     of guesses at every other account from the same address.
     """
-    _failures.pop(_user_key(username), None)
+    for key in _user_keys(names):
+        _failures.pop(key, None)
 
 
 def _sweep(now: float) -> None:
