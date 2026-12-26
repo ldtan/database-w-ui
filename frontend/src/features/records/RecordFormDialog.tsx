@@ -202,6 +202,7 @@ export function RecordFormDialog({
           columns={columns}
           values={values}
           onChange={setValues}
+          creating={!item}
         />
       </div>
     </AppDialog>

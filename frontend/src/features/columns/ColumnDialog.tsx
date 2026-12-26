@@ -32,7 +32,12 @@ import {
   type PhoneFormat,
 } from "../../lib/phone";
 import type { CountryCode } from "libphonenumber-js/max";
-import { BARCODE_FORMATS, type BarcodeFormat } from "../../lib/barcode";
+import {
+  BARCODE_FORMATS,
+  DEFAULT_GENERATE_DIGITS,
+  generatedCode,
+  type BarcodeFormat,
+} from "../../lib/barcode";
 import { RATING_MAX } from "../../lib/rating";
 import { isTemporal, parseTemporal, serializeTemporal } from "../../lib/temporal";
 import { useToast } from "../../lib/toast";
@@ -270,6 +275,11 @@ export function ColumnDialog({
   // Barcode: the symbology. Not a display setting — it decides what a valid code
   // is — which is why it sits in Options rather than folded under Advanced.
   const [barcodeFmt, setBarcodeFmt] = useState<BarcodeFormat>("code128");
+  // Barcode: generated codes. The sequence itself is server state (`column_counters`);
+  // these are only its pattern.
+  const [autoGenerate, setAutoGenerate] = useState(false);
+  const [genPrefix, setGenPrefix] = useState("");
+  const [genDigits, setGenDigits] = useState<number>(DEFAULT_GENERATE_DIGITS);
   // Which workspace's tables the target dropdown is drawn from. A lookup can point
   // at any table the user can view — their own across workspaces, or one shared
   // with them (the SHARED bucket). Defaults to the current table's workspace.
@@ -368,6 +378,9 @@ export function ColumnDialog({
       setRatingIcon("star");
       setDurationFmt("h:mm");
       setBarcodeFmt("code128");
+      setAutoGenerate(false);
+      setGenPrefix("");
+      setGenDigits(DEFAULT_GENERATE_DIGITS);
       setPhoneRegion(null);
       setPhoneAllowed([]);
       setPhoneDisplay("international");
@@ -411,6 +424,9 @@ export function ColumnDialog({
       setRatingIcon("star");
       setDurationFmt("h:mm");
       setBarcodeFmt("code128");
+      setAutoGenerate(false);
+      setGenPrefix("");
+      setGenDigits(DEFAULT_GENERATE_DIGITS);
       setPhoneRegion(null);
       setPhoneAllowed([]);
       setPhoneDisplay("international");
@@ -467,6 +483,9 @@ export function ColumnDialog({
     setRatingIcon((config.rating_icon as string) ?? "star");
     setDurationFmt((config.duration_format as string) ?? "h:mm");
     setBarcodeFmt((config.barcode_format as BarcodeFormat) ?? "code128");
+    setAutoGenerate(!!config.auto_generate);
+    setGenPrefix((config.generate_prefix as string) ?? "");
+    setGenDigits((config.generate_digits as number) ?? DEFAULT_GENERATE_DIGITS);
     // Left null so the seeding effect can resolve which workspace the stored
     // target lives in (the config only records the table, not its workspace).
     setTargetWorkspace(null);
@@ -700,7 +719,7 @@ export function ColumnDialog({
         ? { formula: formula.trim(), unique }
         : {
             required,
-            unique: multiValued ? false : unique,
+            unique: multiValued ? false : unique || generatingBarcode,
           };
       if (type === "text") {
         config.max_length = maxLength;
@@ -784,6 +803,14 @@ export function ColumnDialog({
         // Always sent, so switching back to Code 128 is an explicit write rather
         // than an omitted key the PATCH merge would ignore.
         config.barcode_format = barcodeFmt === "code128" ? null : barcodeFmt;
+        // All three always sent, for the merge reason: turning generation off has to
+        // be an explicit false, and clearing a prefix an explicit null.
+        config.auto_generate = autoGenerate;
+        config.generate_prefix = genPrefix.trim() ? genPrefix.trim() : null;
+        config.generate_digits =
+          barcodeFmt === "code128" && genDigits !== DEFAULT_GENERATE_DIGITS
+            ? genDigits
+            : null;
       }
       if (type === "user" || type === "group") config.multiple = multiple;
       if (type === "lookup") {
@@ -962,6 +989,37 @@ export function ColumnDialog({
    * column's "allow several" are all refinements of a type that reads fine without
    * them, so those types no longer have an Options section at all.
    */
+  // Whether a barcode column will generate codes once saved — which forces Unique.
+  const generatingBarcode = type === "barcode" && autoGenerate;
+  // A worked example of the pattern, so the setting is read as codes rather than as
+  // two fields: "STU-000001, STU-000002, …".
+  const generatedExample = generatingBarcode
+    ? [1, 2]
+        .map((n) => generatedCode(barcodeFmt, genPrefix.trim(), genDigits, n))
+        .join(", ") + ", …"
+    : "";
+  // The "fill" action reads the *saved* config, not the form: it runs now, on the
+  // server, against what is stored, so offering it for unsaved settings would fill
+  // codes in a pattern nobody has saved yet.
+  const canFillCodes =
+    editing && column.type === "barcode" && !!column.config.auto_generate;
+  const fillCodes = useMutation({
+    mutationFn: () =>
+      api.post<{ filled: number }>(
+        `/tables/${tableUuid}/columns/${column!.uuid}/fill-codes`,
+        {},
+      ),
+    onSuccess: ({ filled }) => {
+      queryClient.invalidateQueries({ queryKey: ["records", tableUuid] });
+      if (filled === 0) toast.success("Every record already has a code");
+      else
+        toast.success(
+          `${filled} record${filled === 1 ? "" : "s"} given a code`,
+          "Filled in order of creation, oldest first",
+        );
+    },
+  });
+
   const hasOptions =
     isCalculated || ["text", "choice", "lookup", "barcode"].includes(type);
 
@@ -1122,6 +1180,85 @@ export function ColumnDialog({
                 />
               </Field>
             )}
+            {type === "barcode" && (
+              <CheckboxField
+                inputId="col-auto-generate"
+                checked={autoGenerate}
+                onChange={(on) => {
+                  setAutoGenerate(on);
+                  if (on) {
+                    // Generation forces Unique, which lives in the folded section;
+                    // open it so the constraint is seen being set, not set unseen.
+                    setUnique(true);
+                    setAdvancedOpen(true);
+                  }
+                }}
+                label="Generate codes for new records"
+                hint="A record added without a code gets the next one in the sequence. Typed and scanned codes still work, and editing a record never changes its code."
+              />
+            )}
+            {generatingBarcode && (
+              <FieldRow>
+                <Field
+                  label="Prefix"
+                  htmlFor="col-gen-prefix"
+                  optional
+                  hint={
+                    barcodeFmt === "code128"
+                      ? "Printed before the number, like STU-."
+                      : "Digits only. Codes starting 2 are set aside for use inside one organisation."
+                  }
+                >
+                  <InputText
+                    id="col-gen-prefix"
+                    value={genPrefix}
+                    onChange={(e) => setGenPrefix(e.target.value)}
+                    className="font-mono w-full"
+                    placeholder={barcodeFmt === "code128" ? "STU-" : "20"}
+                  />
+                </Field>
+                {barcodeFmt === "code128" && (
+                  <Field label="Digits" htmlFor="col-gen-digits">
+                    <InputNumber
+                      inputId="col-gen-digits"
+                      value={genDigits}
+                      onValueChange={(e) =>
+                        setGenDigits(e.value ?? DEFAULT_GENERATE_DIGITS)
+                      }
+                      min={1}
+                      max={18}
+                      useGrouping={false}
+                    />
+                  </Field>
+                )}
+              </FieldRow>
+            )}
+            {generatingBarcode && (
+              <p className="field-hint m-0">
+                Codes will look like <span className="font-mono">{generatedExample}</span>
+                {editing &&
+                  (genPrefix.trim() !== (column.config.generate_prefix ?? "") ||
+                    barcodeFmt !== (column.config.barcode_format ?? "code128")) &&
+                  " — a new pattern starts its own sequence, after any codes already in it."}
+              </p>
+            )}
+            {canFillCodes && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  label="Fill empty codes"
+                  icon="pi pi-barcode"
+                  outlined
+                  size="small"
+                  loading={fillCodes.isPending}
+                  onClick={() => fillCodes.mutate()}
+                />
+                <span className="field-hint">
+                  Gives every record without a code one now, oldest first, using the
+                  saved settings.
+                </span>
+              </div>
+            )}
+            {fillCodes.error && <ErrorMessage error={fillCodes.error} />}
             {type === "text" && (
               <>
                 <Field
@@ -1811,11 +1948,14 @@ export function ColumnDialog({
           {!multiValued && (
             <CheckboxField
               inputId="col-unique"
-              checked={unique}
+              checked={unique || generatingBarcode}
               onChange={setUnique}
+              disabled={generatingBarcode}
               label="Unique"
               hint={
-                editing && !column.config.unique && unique
+                generatingBarcode
+                  ? "On while this column generates its codes: a typed code must not be able to duplicate a generated one."
+                  : editing && !column.config.unique && unique
                   ? "Existing duplicates are left alone — this is checked when a record is saved, so they surface the next time one of them is edited."
                   : isCalculated
                     ? "No two records may work out to the same answer. The record being saved is refused, even though the value came from the formula rather than from anything typed."

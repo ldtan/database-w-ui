@@ -31,6 +31,7 @@ from .validation import (
     BARCODE_LABELS,
     ONUPDATE_TYPES,
     barcode_format,
+    generation_pattern,
     dynamic_tokens,
     is_dynamic_default,
     normalize_barcode,
@@ -138,6 +139,18 @@ class ColumnService:
             ) != barcode_format(new_config):
                 await cls._refuse_unfit_barcodes(db, table, column, new_config)
             column.config = new_config
+            if column.type == ColumnType.barcode:
+                from . import autogen
+
+                if generation_pattern(was) != generation_pattern(new_config):
+                    # A new prefix, width or format is a new sequence: the old
+                    # numbers mean nothing in it, and the next code is seeded from
+                    # whatever already matches the new pattern.
+                    await autogen.forget_counter(db, column)
+                elif new_config.get("auto_generate") and not was.get("auto_generate"):
+                    # Back on after a pause: codes typed in the meantime may have run
+                    # ahead of the counter, so jump past them in one go.
+                    await autogen.reseed(db, column)
             new_target = (column.config or {}).get("target_table_uuid")
             if str(old_target) != str(new_target):
                 # Retargeting silently invalidates any nesting pairing that
@@ -652,6 +665,22 @@ class ColumnService:
                         "A formula cannot depend on itself: "
                         + " -> ".join(cycle)
                     )
+
+        if data.get("auto_generate"):
+            # Checked after the merge, so a PATCH that turns `unique` off under a
+            # generating column is caught as well as one turning generation on.
+            if type_ != ColumnType.barcode:
+                raise ValidationError(
+                    "Only a barcode column can generate its own codes"
+                )
+            if not data.get("unique"):
+                # Generated codes are unique by construction, but the column also
+                # takes typed and scanned ones; without `unique` a typed code could
+                # duplicate a generated one and nothing would say so — the same
+                # badge, handed out twice.
+                raise ValidationError(
+                    "A column that generates its codes must also be unique"
+                )
 
         if type_ == ColumnType.barcode and data.get("default") is not None:
             # A barcode names one thing — a badge, an asset, a product — so a code

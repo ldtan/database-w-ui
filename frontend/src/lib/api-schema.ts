@@ -921,6 +921,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tables/{table_uuid}/columns/{uuid}/fill-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fill Empty Codes
+         * @description Give every record without a code one, on a barcode column that generates them.
+         *
+         *     For the records that predate generation being turned on — generation itself only
+         *     ever happens when a record is created. Oldest record first, live and archived ones,
+         *     never binned ones. `configure`, like every other change to a column: it writes a
+         *     value into records the caller may not be able to edit one by one, which is the
+         *     same reach a type conversion has.
+         */
+        post: operations["fill_empty_codes_api_tables__table_uuid__columns__uuid__fill_codes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tables/{table_uuid}/columns/{uuid}/restore": {
         parameters: {
             query?: never;
@@ -2148,6 +2174,12 @@ export interface components {
             display_format?: string | null;
             /** Barcode Format */
             barcode_format?: string | null;
+            /** Auto Generate */
+            auto_generate?: boolean | null;
+            /** Generate Prefix */
+            generate_prefix?: string | null;
+            /** Generate Digits */
+            generate_digits?: number | null;
             /** Require Coordinates */
             require_coordinates?: boolean | null;
             /** Default Center */
@@ -2475,6 +2507,14 @@ export interface components {
              * @enum {string}
              */
             effect: "hide" | "disable";
+        };
+        /**
+         * FillCodesReport
+         * @description How many records `POST …/fill-codes` gave a generated barcode.
+         */
+        FillCodesReport: {
+            /** Filled */
+            filled: number;
         };
         /** FilterCondition */
         FilterCondition: {
@@ -5158,6 +5198,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ColumnRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fill_empty_codes_api_tables__table_uuid__columns__uuid__fill_codes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uuid: string;
+                table_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FillCodesReport"];
                 };
             };
             /** @description Validation Error */

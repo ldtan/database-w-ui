@@ -384,6 +384,61 @@ def normalize_barcode(config: dict, name: str, value) -> str:
     return digits
 
 
+# Generated codes — `auto_generate` on a barcode column. A code is the prefix and a
+# zero-padded sequence number (plus the check digit, for EAN-13/UPC-A), so "STU-" and 6
+# digits gives STU-000001, STU-000002, … The padding is what keeps codes the same
+# length, which is what makes a sheet of labels line up and a code sort as text.
+GENERATE_PREFIX_MAX = 20
+DEFAULT_GENERATE_DIGITS = 6
+GENERATE_DIGITS_MAX = 18
+
+
+def generation_pattern(config: dict) -> tuple[str, str, int]:
+    """(format, prefix, digits) — the shape every generated code in a column takes.
+
+    For EAN-13/UPC-A the digits are not a setting: the code's length is fixed, so the
+    sequence gets whatever the prefix leaves, less the check digit.
+    """
+    fmt = barcode_format(config)
+    prefix = config.get("generate_prefix") or ""
+    if fmt == "code128":
+        digits = config.get("generate_digits") or DEFAULT_GENERATE_DIGITS
+    else:
+        digits = _GTIN_LENGTHS[fmt] - 1 - len(prefix)
+    return fmt, prefix, digits
+
+
+def generated_code(config: dict, number: int) -> str:
+    """The code for sequence number `number` in this column's pattern."""
+    fmt, prefix, digits = generation_pattern(config)
+    body = f"{prefix}{number:0{digits}d}"
+    return body if fmt == "code128" else body + gtin_check_digit(body)
+
+
+def generation_capacity(config: dict) -> int:
+    """The last sequence number the pattern can hold — 999999 for six digits."""
+    return 10 ** generation_pattern(config)[2] - 1
+
+
+def generated_number(config: dict, code) -> Optional[int]:
+    """The sequence number `code` carries, if it is in this column's pattern.
+
+    Read off codes already in the column — hand-typed or imported before generation was
+    turned on — so the sequence starts *after* them rather than colliding with them.
+    """
+    if not isinstance(code, str):
+        return None
+    fmt, prefix, digits = generation_pattern(config)
+    if not code.startswith(prefix):
+        return None
+    rest = code[len(prefix):]
+    if fmt != "code128":
+        rest = rest[:-1]
+    if len(rest) != digits or not _DIGITS_RE.fullmatch(rest):
+        return None
+    return int(rest)
+
+
 def normalize_color(value: str) -> str:
     """A colour as it is stored: `#rrggbb`, lowercased, shorthand expanded."""
     text = value.strip().lower()
@@ -690,6 +745,44 @@ def validate_config_constraints(column_type: ColumnType, config: dict) -> None:
         if fmt is not None and fmt not in BARCODE_FORMATS:
             raise ValidationError(
                 f"'barcode_format' must be one of {', '.join(BARCODE_FORMATS)}"
+            )
+        prefix = config.get("generate_prefix")
+        if prefix is not None:
+            if not isinstance(prefix, str) or len(prefix) > GENERATE_PREFIX_MAX:
+                raise ValidationError(
+                    f"'generate_prefix' must be text of at most {GENERATE_PREFIX_MAX} "
+                    f"characters"
+                )
+            fmt_name = barcode_format(config)
+            if fmt_name == "code128":
+                if any(not " " <= ch <= "~" for ch in prefix):
+                    raise ValidationError(
+                        "'generate_prefix' can only hold letters, digits and ASCII "
+                        "symbols — it is printed as part of a Code 128 barcode"
+                    )
+            else:
+                total = _GTIN_LENGTHS[fmt_name]
+                if prefix and not _DIGITS_RE.fullmatch(prefix):
+                    raise ValidationError(
+                        f"An {BARCODE_LABELS[fmt_name]} prefix is digits only"
+                        if fmt_name == "ean13"
+                        else f"A {BARCODE_LABELS[fmt_name]} prefix is digits only"
+                    )
+                # At least one digit for the sequence, and one for the check digit.
+                if len(prefix) > total - 2:
+                    raise ValidationError(
+                        f"A {BARCODE_LABELS[fmt_name]} prefix can be at most "
+                        f"{total - 2} digits, to leave room for the number"
+                    )
+        digits = config.get("generate_digits")
+        if digits is not None and (
+            isinstance(digits, bool)
+            or not isinstance(digits, int)
+            or not 1 <= digits <= GENERATE_DIGITS_MAX
+        ):
+            raise ValidationError(
+                f"'generate_digits' must be a whole number from 1 to "
+                f"{GENERATE_DIGITS_MAX}"
             )
 
     elif column_type == ColumnType.location:

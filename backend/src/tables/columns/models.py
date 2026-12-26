@@ -6,6 +6,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 import sqlalchemy as sa
 
 from src.core.models import BaseModel
+from src.infrastructure.database import Base
 from .enums import ColumnType
 
 if TYPE_CHECKING:
@@ -54,6 +55,35 @@ class Column(BaseModel):
             postgresql_where=sa.text("deleted_at IS NULL"),
         ),
     )
+
+
+class ColumnCounter(Base):
+    """The next sequence number of a barcode column that generates its own codes.
+
+    A table of its own rather than a key in `columns.config`, because the two change for
+    different reasons and at very different rates. Config is edited by a person and
+    merged by a PATCH; this moves on every record created, under a row lock — keeping it
+    in config would make every record write a write to the column too, and a config
+    edit racing a create could put a stale number back.
+
+    **The number only ever goes up**, which is the point of a counter over "highest code
+    in the table plus one". MAX+1 would hand a binned record's code to a new record, and
+    restoring the binned one would then be refused as a duplicate; it would also reissue
+    the code of a record deleted for good, which a printed badge may still carry.
+
+    No row means "not started": the generator seeds one on first use from the highest
+    code already in the column (`autogen._take`), which is also what makes a cloned
+    table carry on from its copied records with nothing to copy here. Deleted when the
+    pattern changes, so a new prefix starts its own sequence; cascades away with the
+    column when it is purged.
+    """
+
+    __tablename__ = "column_counters"
+
+    column_id: Mapped[int] = mapped_column(
+        sa.Integer, sa.ForeignKey("columns.id", ondelete="CASCADE"), primary_key=True
+    )
+    next_value: Mapped[int] = mapped_column(sa.BigInteger, nullable=False)
 
 
 def in_shape():

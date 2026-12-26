@@ -40,6 +40,7 @@ from .schemas import (
     ConversionReport,
     ConversionRequest,
     LookupOption,
+    FillCodesReport,
     RecomputeReport,
     RestoredColumnRead,
 )
@@ -382,6 +383,36 @@ async def delete_column(
     column = await ColumnService.get_by_uuid(db, table.id, uuid)
     if column is None or not await ColumnService.delete(db, table, column.uuid):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Column not found")
+
+
+@router.post("/{uuid}/fill-codes", response_model=FillCodesReport)
+async def fill_empty_codes(
+    uuid: UUID,
+    table: Table = Depends(get_table_or_404),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Give every record without a code one, on a barcode column that generates them.
+
+    For the records that predate generation being turned on — generation itself only
+    ever happens when a record is created. Oldest record first, live and archived ones,
+    never binned ones. `configure`, like every other change to a column: it writes a
+    value into records the caller may not be able to edit one by one, which is the
+    same reach a type conversion has.
+    """
+    from .autogen import fill_empty
+
+    await PermissionService.require(
+        db, current_user, ResourceType.table, table.id, Action.configure
+    )
+    column = await ColumnService.get_by_uuid(db, table.id, uuid)
+    if column is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Column not found")
+    try:
+        filled = await fill_empty(db, column)
+    except ValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return FillCodesReport(filled=filled)
 
 
 @router.post("/{uuid}/restore", response_model=RestoredColumnRead)
